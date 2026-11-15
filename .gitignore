@@ -9,14 +9,20 @@ wheels/
 # Virtual environments
 .venv
 
+# Ruff cache
+.ruff_cache/
+
 # evaluation data
 .data/
 
 # Temporary files
 .tmp/
 
-# uv
-uv.lock
+# Local settings and secrets
+.env
+
+# Archived files
+_archive/
 
 # claude
 .claude/
