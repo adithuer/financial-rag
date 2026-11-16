@@ -1,0 +1,9 @@
+# Tuning values shared by every machine. Never put secrets here: they go in .env.
+# Any value can be overridden per machine with an environment variable,
+# for example LOGGING__LEVEL=debug.
+
+logging:
+  # Lowest level that is written: debug, info, warning, error or critical.
+  level: info
+  # json: one JSON object per line (Docker, Kubernetes). text: readable lines for local work.
+  format: json

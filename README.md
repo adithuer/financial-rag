@@ -18,3 +18,25 @@
 - `scripts/` – one-off helper scripts
 - `src/` – the `financial_rag` Python package
 - `tests/` – unit tests, integration tests and synthetic test fixtures
+
+## Configuration
+
+Settings come from three files, each with one job:
+
+- `conf/config.yaml` – tuning values that are the same on every machine and never secret (committed).
+- `.env` – values that differ per machine, including passwords and keys (never committed).
+- `src/financial_rag/config.py` – the types of all settings. There are no defaults, so a missing or wrong value stops the program at startup.
+
+Environment variables win over `.env`, and `.env` wins over `config.yaml`. A double underscore reaches into a section of `config.yaml`: `LOGGING__LEVEL=debug` overrides `logging.level`.
+
+To see the merged result, with secrets masked:
+
+```bash
+uv run financial-rag config show
+```
+
+| Variable | Meaning | Example |
+| --- | --- | --- |
+| `CONFIG_FILE` | Path to the YAML file, relative to the working directory. Environment only, not `.env`. | `conf/config.yaml` |
+| `LOGGING__LEVEL` | Overrides `logging.level`: `debug`, `info`, `warning`, `error` or `critical` | `debug` |
+| `LOGGING__FORMAT` | Overrides `logging.format`: `json` for one JSON object per line, `text` for readable lines | `text` |
