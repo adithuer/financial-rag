@@ -23,11 +23,11 @@
 
 Settings come from three files, each with one job:
 
-- `conf/config.yaml` – tuning values that are the same on every machine and never secret (committed).
-- `.env` – values that differ per machine, including passwords and keys (never committed).
+- `conf/config.yaml` – every setting that is not secret (committed).
+- `.env` – only the secrets and the variables Docker Compose needs (never committed).
 - `src/financial_rag/config.py` – the types of all settings. There are no defaults, so a missing or wrong value stops the program at startup.
 
-Environment variables win over `.env`, and `.env` wins over `config.yaml`. A double underscore reaches into a section of `config.yaml`: `LOGGING__LEVEL=debug` overrides `logging.level`.
+Values in `config.yaml` are not overridden by the environment or `.env`. The one exception is `LOGGING_LEVEL`, set in the shell for a single run: `LOGGING_LEVEL=debug uv run financial-rag ...`. For other values on one machine, copy `config.yaml` and point `CONFIG_FILE` to the copy. Secrets come from the environment, then from `.env`.
 
 To see the merged result, with secrets masked:
 
@@ -38,5 +38,40 @@ uv run financial-rag config show
 | Variable | Meaning | Example |
 | --- | --- | --- |
 | `CONFIG_FILE` | Path to the YAML file, relative to the working directory. Environment only, not `.env`. | `conf/config.yaml` |
-| `LOGGING__LEVEL` | Overrides `logging.level`: `debug`, `info`, `warning`, `error` or `critical` | `debug` |
-| `LOGGING__FORMAT` | Overrides `logging.format`: `json` for one JSON object per line, `text` for readable lines | `text` |
+| `LOGGING_LEVEL` | Overrides `logging.level` for one run: `debug`, `info`, `warning`, `error` or `critical`. Environment only, not `.env`. | `debug` |
+| `POSTGRES_USER` | Database user that Compose creates on the first start. In `.env`. | `financial_rag` |
+| `POSTGRES_PASSWORD` | Password of that user. In `.env`. | a long random string |
+| `POSTGRES_DB` | Database that Compose creates on the first start. In `.env`. | `financial_rag` |
+| `WEBUI_SECRET_KEY` | Signs Open WebUI login sessions; keeps users logged in when the container is recreated. In `.env`. | output of `openssl rand -hex 32` |
+| `API_KEY` | Bearer token for our API's OpenAI routes; Open WebUI sends it. In `.env`. | output of `openssl rand -hex 32` |
+
+## Local services
+
+Docker Compose runs the services our code talks to, defined in `compose.yaml`. Our own code runs on the host with `uv run`. Every port is bound to `127.0.0.1` only.
+
+- `make up` – start the services and wait until each one is healthy
+- `make down` – stop them; data stays in the named volumes
+- `make db-shell` – open `psql` in the Postgres container
+- `make models` – download the LLM (`llm.model` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
+
+| Service | Port | What it does |
+| --- | --- | --- |
+| `postgres` | 5432 | PostgreSQL 18 with pgvector |
+| `embeddings` | 8081 | Text Embeddings Inference with `BAAI/bge-m3`: `POST /embed` |
+| `reranker` | 8082 | Text Embeddings Inference with `BAAI/bge-reranker-v2-m3`: `POST /rerank` |
+| `ollama` | 11434 | Ollama, the LLM server, with an OpenAI-compatible API at `/v1` |
+| `open-webui` | 3000 | Open WebUI, the chat interface. It only talks to our API (step 21), never to Ollama directly. |
+
+Open WebUI stores user accounts and chat histories in its volume, so back it up like the database. The first account registered at `http://localhost:3000` becomes the admin.
+
+The first `make up` downloads the model weights into the volumes, which takes several minutes.
+
+Offline mode covers Open WebUI only. TEI has no offline switch: it downloads only files missing from its volume, so after `make models` it starts without internet access. Blocking outbound traffic altogether is part of the Kubernetes setup (step 26).
+
+### GPU
+
+By default every service runs on CPU. On a machine with an NVIDIA GPU and the NVIDIA container toolkit, set `GPU=1` on any of the commands above, for example `GPU=1 make up`. This merges `compose.gpu.yaml` over `compose.yaml`: Ollama and both TEI services reserve the GPU, and TEI switches to its CUDA image. That image tag depends on the GPU architecture (`86-*` for Ampere cards such as the RTX A500), so check it in `compose.gpu.yaml` on a new machine.
+
+There is no automatic fallback: with `GPU=1` on a machine without a usable NVIDIA GPU, Docker refuses to start these services. Leave `GPU` unset there.
+
+`POSTGRES_USER` and `POSTGRES_DB` only take effect when the volume is created. To change them later, remove the volume with `docker compose down -v`, which deletes all data.

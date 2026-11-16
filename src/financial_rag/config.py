@@ -1,4 +1,4 @@
-"""Typed settings, loaded from the environment, .env and conf/config.yaml."""
+"""Typed settings: non-secret values from conf/config.yaml, secrets from the environment and .env."""
 
 import os
 from pathlib import Path
@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 from pydantic_settings import (
     BaseSettings,
+    InitSettingsSource,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
     YamlConfigSettingsSource,
@@ -20,10 +21,16 @@ class LoggingSettings(BaseModel):
     format: Literal["json", "text"]
 
 
+class LlmSettings(BaseModel):
+    model: str
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_nested_delimiter="__")
+    # .env also holds the Docker Compose variables, which the app doesn't use.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     logging: LoggingSettings
+    llm: LlmSettings
 
     @classmethod
     def settings_customise_sources(
@@ -41,10 +48,17 @@ class Settings(BaseSettings):
                 f"Config file not found: {config_file.resolve()}. "
                 "Run from the project root or set CONFIG_FILE."
             )
-        # Earlier sources win: environment, then .env, then config.yaml.
+        # The only override of config.yaml: LOGGING_LEVEL from the shell environment.
+        level = os.environ.get("LOGGING_LEVEL")
+        logging_level = InitSettingsSource(
+            settings_cls, init_kwargs={"logging": {"level": level}} if level else {}
+        )
+        # Earlier sources win. config.yaml comes before the environment and .env,
+        # so they only supply what it doesn't contain: the secrets.
         return (
             init_settings,
+            logging_level,
+            YamlConfigSettingsSource(settings_cls, yaml_file=config_file),
             env_settings,
             dotenv_settings,
-            YamlConfigSettingsSource(settings_cls, yaml_file=config_file),
         )

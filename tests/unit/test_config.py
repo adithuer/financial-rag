@@ -3,18 +3,18 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from financial_rag.config import Settings
+from financial_rag.config import LoggingSettings, Settings
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 
-VALID_YAML = "logging:\n  level: info\n  format: json\n"
+VALID_YAML = "logging:\n  level: info\n  format: json\nllm:\n  model: qwen3:4b\n"
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Run each test in an empty folder, untouched by the developer's env and .env."""
     monkeypatch.chdir(tmp_path)
-    for name in ("CONFIG_FILE", "LOGGING__LEVEL", "LOGGING__FORMAT"):
+    for name in ("CONFIG_FILE", "LOGGING_LEVEL", "LOGGING_FORMAT"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 
@@ -29,20 +29,49 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     assert settings.logging.level == "info"
     assert settings.logging.format == "json"
+    assert settings.llm.model == "qwen3:4b"
 
 
 def test_environment_variable_overrides_yaml(
     isolated: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_config(isolated, VALID_YAML)
-    monkeypatch.setenv("LOGGING__LEVEL", "debug")
-    assert Settings().logging.level == "debug"
+    monkeypatch.setenv("LOGGING_LEVEL", "debug")
+    settings = Settings()
+    assert settings.logging.level == "debug"
+    assert settings.logging.format == "json"
 
 
-def test_dotenv_overrides_yaml(isolated: Path) -> None:
+def test_other_environment_variables_do_not_override_yaml(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     write_config(isolated, VALID_YAML)
-    (isolated / ".env").write_text("LOGGING__FORMAT=text\n")
-    assert Settings().logging.format == "text"
+    monkeypatch.setenv("LOGGING_FORMAT", "text")
+    monkeypatch.setenv("LOGGING", '{"level": "debug", "format": "text"}')
+    assert Settings().logging == LoggingSettings(level="info", format="json")
+
+
+def test_dotenv_does_not_override_yaml(isolated: Path) -> None:
+    write_config(isolated, VALID_YAML)
+    (isolated / ".env").write_text(
+        'LOGGING_LEVEL=debug\nLOGGING={"level": "debug", "format": "text"}\n'
+    )
+    assert Settings().logging == LoggingSettings(level="info", format="json")
+
+
+def test_invalid_logging_level_override_stops_at_startup(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(isolated, VALID_YAML)
+    monkeypatch.setenv("LOGGING_LEVEL", "loud")
+    with pytest.raises(ValidationError, match="level"):
+        Settings()
+
+
+def test_unknown_dotenv_variable_is_ignored(isolated: Path) -> None:
+    write_config(isolated, VALID_YAML)
+    (isolated / ".env").write_text("WEBUI_SECRET_KEY=not-for-the-app\n")
+    assert Settings().logging.level == "info"
 
 
 def test_missing_value_stops_at_startup(isolated: Path) -> None:

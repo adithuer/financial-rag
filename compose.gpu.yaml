@@ -1,0 +1,33 @@
+# GPU setup, merged over compose.yaml: GPU=1 make up
+# Needs an NVIDIA GPU and the NVIDIA container toolkit. The TEI image tag
+# depends on the GPU architecture: 86-* is for Ampere cards such as the RTX A500.
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:86-1.9.4
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  reranker:
+    image: ghcr.io/huggingface/text-embeddings-inference:86-1.9.4
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -1,4 +1,7 @@
-.PHONY: install fmt lint typecheck test test-integration check
+.PHONY: install fmt lint typecheck test test-integration check up down db-shell models
+
+# GPU=1 adds compose.gpu.yaml, for example: GPU=1 make up
+COMPOSE := docker compose$(if $(GPU), -f compose.yaml -f compose.gpu.yaml)
 
 install:
 	uv sync --locked
@@ -22,3 +25,19 @@ test-integration:
 	uv run pytest -m integration
 
 check: lint typecheck test
+
+up:
+	$(COMPOSE) up -d --wait
+
+down:
+	$(COMPOSE) down
+
+db-shell:
+	$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+# The only target that needs internet access: download every model once,
+# then restart the services offline.
+models:
+	OFFLINE=false $(COMPOSE) up -d --wait
+	$(COMPOSE) exec ollama ollama pull "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().llm.model)')"
+	$(COMPOSE) up -d --wait

@@ -18,12 +18,12 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Use the committed config.yaml, but not the developer's env and .env."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CONFIG_FILE", str(REPO_CONFIG))
-    for name in ("LOGGING__LEVEL", "LOGGING__FORMAT", "API_KEY"):
+    for name in ("LOGGING_LEVEL", "API_KEY"):
         monkeypatch.delenv(name, raising=False)
 
 
 def test_config_show_prints_merged_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LOGGING__LEVEL", "debug")
+    monkeypatch.setenv("LOGGING_LEVEL", "debug")
     result = runner.invoke(cli.app, ["config", "show"])
 
     assert result.exit_code == 0
