@@ -12,6 +12,10 @@ wheels/
 # Ruff cache
 .ruff_cache/
 
+# mypy and pytest caches
+.mypy_cache/
+.pytest_cache/
+
 # evaluation data
 .data/
 
