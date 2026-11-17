@@ -1,0 +1,180 @@
+"""SQLAlchemy models: the single source of the database schema."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, ClassVar
+
+from pgvector.sqlalchemy import VECTOR
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    MetaData,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# Output size of BAAI/bge-m3 (compose.yaml). Another model needs a migration.
+EMBEDDING_DIM = 1024
+
+
+class Base(DeclarativeBase):
+    # Predictable constraint names, so later migrations can refer to them.
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+    # Postgres text instead of varchar for every str column.
+    type_annotation_map: ClassVar[dict[Any, Any]] = {str: Text}
+
+
+class Company(Base):
+    __tablename__ = "companies"
+    __table_args__ = (
+        # Fuzzy name lookup (steps 12 and 18); needs the pg_trgm extension.
+        Index(
+            "ix_companies_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str]
+    aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    # Only month and day are used; empty until known.
+    fiscal_year_end: Mapped[date | None]
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    sha256: Mapped[str] = mapped_column(unique=True)
+    # Relative to ARCHIVE_ROOT.
+    file_path: Mapped[str]
+    status: Mapped[str]
+    # Filled by extraction, after the importer has created the row.
+    doc_type: Mapped[str | None]
+    company_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("companies.id"), index=True
+    )
+    report_date: Mapped[date | None]
+    scope: Mapped[str | None]
+    language: Mapped[str | None]
+    parser_version: Mapped[str | None]
+
+
+class DocTable(Base):
+    __tablename__ = "doc_tables"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    table_type: Mapped[str]
+    currency: Mapped[str]
+    # Multiplier from the caption: 1 for "in CHF", 1000 for "in CHF 1'000".
+    scale: Mapped[int]
+    page_from: Mapped[int]
+    page_to: Mapped[int]
+
+
+class Concept(Base):
+    __tablename__ = "concepts"
+
+    # integer, not bigint: a fixed list, and it keeps facts.concept_id small.
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    code: Mapped[str] = mapped_column(unique=True)
+    label: Mapped[str]
+    statement: Mapped[str]
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("concepts.id"), index=True)
+    balance_side: Mapped[str]
+
+
+class Fact(Base):
+    __tablename__ = "facts"
+    __table_args__ = (
+        # Screens across clients; also serves as the index for concept_id.
+        Index("ix_facts_concept_id_period_end", "concept_id", "period_end"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    table_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("doc_tables.id", ondelete="CASCADE"), index=True
+    )
+    # Empty for labels not yet mapped; they go to review.
+    concept_id: Mapped[int | None] = mapped_column(ForeignKey("concepts.id"))
+    row_label: Mapped[str]
+    col_label: Mapped[str]
+    period_end: Mapped[date]
+    # Columns that are not periods, such as equity components.
+    dimension: Mapped[str | None]
+    # numeric without precision: exact, any size. Already scaled to whole units.
+    value: Mapped[Decimal]
+    row_index: Mapped[int]
+    page: Mapped[int]
+
+
+class ConceptMap(Base):
+    __tablename__ = "concept_map"
+
+    raw_label: Mapped[str] = mapped_column(primary_key=True)
+    language: Mapped[str] = mapped_column(primary_key=True)
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id"), index=True)
+    # "seed" for labels from concepts.yaml (step 6), otherwise the reviewer.
+    set_by: Mapped[str]
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    page: Mapped[int]
+    # Metadata prefix: company, document type, year, section heading.
+    context: Mapped[str]
+    text: Mapped[str]
+    # Filled by the embedding step after the chunk is stored.
+    # TODO(step 22): vector index (HNSW) and the tsv column for keyword search.
+    embedding: Mapped[list[float] | None] = mapped_column(VECTOR(EMBEDDING_DIM))
+
+
+class ReviewItem(Base):
+    __tablename__ = "review_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    # Empty for items that cover several documents, such as an unknown label.
+    document_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    check_name: Mapped[str]
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[str]
+
+
+class RequestLog(Base):
+    __tablename__ = "request_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    question: Mapped[str]
+    tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    answer: Mapped[str]
+    # Set later, when the user rates the answer.
+    feedback: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

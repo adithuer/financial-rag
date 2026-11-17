@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 from pydantic_settings import (
     BaseSettings,
     InitSettingsSource,
@@ -21,6 +21,11 @@ class LoggingSettings(BaseModel):
     format: Literal["json", "text"]
 
 
+class DatabaseSettings(BaseModel):
+    host: str
+    port: int
+
+
 class LlmSettings(BaseModel):
     model: str
 
@@ -30,7 +35,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     logging: LoggingSettings
+    database: DatabaseSettings
     llm: LlmSettings
+    # The same variables Compose uses to create the database, so each is set once.
+    postgres_user: str
+    postgres_password: SecretStr
+    postgres_db: str
 
     @classmethod
     def settings_customise_sources(

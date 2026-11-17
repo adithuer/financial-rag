@@ -1,0 +1,50 @@
+from sqlalchemy import Table
+
+from financial_rag.db.models import Base
+
+TABLES = Base.metadata.tables
+
+
+def test_tables_exist() -> None:
+    assert set(TABLES) == {
+        "companies",
+        "documents",
+        "doc_tables",
+        "concepts",
+        "facts",
+        "concept_map",
+        "chunks",
+        "review_items",
+        "request_log",
+    }
+
+
+def test_every_foreign_key_is_indexed() -> None:
+    """Each foreign key column leads some index, so joins and deletes stay fast."""
+    for table in TABLES.values():
+        leading = {next(iter(index.columns)).name for index in table.indexes}
+        for fk in table.foreign_keys:
+            assert fk.parent.name in leading, f"{table.name}.{fk.parent.name}"
+
+
+def test_facts_has_screening_index() -> None:
+    columns = [
+        [column.name for column in index.columns] for index in TABLES["facts"].indexes
+    ]
+    assert ["concept_id", "period_end"] in columns
+
+
+def ondelete(table: Table, column: str) -> str | None:
+    (fk,) = table.columns[column].foreign_keys
+    return fk.ondelete
+
+
+def test_cascade_only_where_a_row_belongs_to_its_parent() -> None:
+    assert ondelete(TABLES["doc_tables"], "document_id") == "CASCADE"
+    assert ondelete(TABLES["facts"], "table_id") == "CASCADE"
+    assert ondelete(TABLES["chunks"], "document_id") == "CASCADE"
+    assert ondelete(TABLES["review_items"], "document_id") == "CASCADE"
+    assert ondelete(TABLES["documents"], "company_id") is None
+    assert ondelete(TABLES["facts"], "concept_id") is None
+    assert ondelete(TABLES["concepts"], "parent_id") is None
+    assert ondelete(TABLES["concept_map"], "concept_id") is None

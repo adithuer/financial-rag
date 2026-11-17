@@ -10,10 +10,14 @@ license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "docling>=2.148.0",
     "pandas>=2.3.3",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.3",
     "pydantic-settings[yaml]>=2.16.2",
+    "sqlalchemy[asyncio]>=2.1.9",
     "typer>=0.27.3",
 ]
 
@@ -47,6 +51,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.5",
+    "testcontainers[postgres]>=4.15.0",
 ]
 
 [tool.pyright]
@@ -55,3 +60,23 @@ venv = ".venv"
 
 [tool.ruff]
 extend-exclude = ["parser"]  # until step 10 moves it into src/
+
+[tool.alembic]
+# Run through `financial-rag db ...`, which builds Alembic's config from this
+# section; migrations/env.py takes the database URL from our settings.
+script_location = "%(here)s/migrations"
+# Date and time first, so the files sort in the order they were created.
+file_template = "%%(year)d_%%(month).2d_%%(day).2d_%%(hour).2d%%(minute).2d-%%(rev)s_%%(slug)s"
+
+# Generated migrations pass `make lint` without manual fixes.
+[[tool.alembic.post_write_hooks]]
+name = "ruff_check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"

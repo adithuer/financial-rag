@@ -7,7 +7,11 @@ from financial_rag.config import LoggingSettings, Settings
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 
-VALID_YAML = "logging:\n  level: info\n  format: json\nllm:\n  model: qwen3:4b\n"
+VALID_YAML = (
+    "logging:\n  level: info\n  format: json\n"
+    "database:\n  host: localhost\n  port: 5432\n"
+    "llm:\n  model: qwen3:4b\n"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +20,9 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     for name in ("CONFIG_FILE", "LOGGING_LEVEL", "LOGGING_FORMAT"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("POSTGRES_USER", "test-user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test-password")
+    monkeypatch.setenv("POSTGRES_DB", "test-db")
     return tmp_path
 
 
@@ -29,6 +36,8 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     assert settings.logging.level == "info"
     assert settings.logging.format == "json"
+    assert settings.database.host == "localhost"
+    assert settings.database.port == 5432
     assert settings.llm.model == "qwen3:4b"
 
 
@@ -83,6 +92,15 @@ def test_missing_value_stops_at_startup(isolated: Path) -> None:
 def test_wrong_value_stops_at_startup(isolated: Path) -> None:
     write_config(isolated, "logging:\n  level: loud\n  format: json\n")
     with pytest.raises(ValidationError, match="level"):
+        Settings()
+
+
+def test_missing_database_password_stops_at_startup(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(isolated, VALID_YAML)
+    monkeypatch.delenv("POSTGRES_PASSWORD")
+    with pytest.raises(ValidationError, match="postgres_password"):
         Settings()
 
 

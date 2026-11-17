@@ -7,6 +7,12 @@ logging:
   # json: one JSON object per line (Docker, Kubernetes). text: readable lines for local work.
   format: json
 
+database:
+  # Postgres server. User, password and database name are in .env (POSTGRES_*).
+  host: localhost
+  # Port as published by compose.yaml.
+  port: 5432
+
 llm:
   # Ollama model tag; `make models` pulls it. Must support tool calling.
   model: qwen3:4b

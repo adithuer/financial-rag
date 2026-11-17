@@ -27,6 +27,8 @@ Settings come from three files, each with one job:
 - `.env` – only the secrets and the variables Docker Compose needs (never committed).
 - `src/financial_rag/config.py` – the types of all settings. There are no defaults, so a missing or wrong value stops the program at startup.
 
+The app reaches Postgres at `database.host` and `database.port` from `config.yaml`, with user, password and database name from the `POSTGRES_*` variables below.
+
 Values in `config.yaml` are not overridden by the environment or `.env`. The one exception is `LOGGING_LEVEL`, set in the shell for a single run: `LOGGING_LEVEL=debug uv run financial-rag ...`. For other values on one machine, copy `config.yaml` and point `CONFIG_FILE` to the copy. Secrets come from the environment, then from `.env`.
 
 To see the merged result, with secrets masked:
@@ -39,11 +41,21 @@ uv run financial-rag config show
 | --- | --- | --- |
 | `CONFIG_FILE` | Path to the YAML file, relative to the working directory. Environment only, not `.env`. | `conf/config.yaml` |
 | `LOGGING_LEVEL` | Overrides `logging.level` for one run: `debug`, `info`, `warning`, `error` or `critical`. Environment only, not `.env`. | `debug` |
-| `POSTGRES_USER` | Database user that Compose creates on the first start. In `.env`. | `financial_rag` |
+| `POSTGRES_USER` | Database user that Compose creates on the first start; the app connects as this user. In `.env`. | `financial_rag` |
 | `POSTGRES_PASSWORD` | Password of that user. In `.env`. | a long random string |
-| `POSTGRES_DB` | Database that Compose creates on the first start. In `.env`. | `financial_rag` |
+| `POSTGRES_DB` | Database that Compose creates on the first start and the app connects to. In `.env`. | `financial_rag` |
 | `WEBUI_SECRET_KEY` | Signs Open WebUI login sessions; keeps users logged in when the container is recreated. In `.env`. | output of `openssl rand -hex 32` |
 | `API_KEY` | Bearer token for our API's OpenAI routes; Open WebUI sends it. In `.env`. | output of `openssl rand -hex 32` |
+
+## Database migrations
+
+The tables are defined in `src/financial_rag/db/models.py`, and Alembic migrations in `migrations/versions/` create them. Alembic's settings are in `[tool.alembic]` in `pyproject.toml`; there is no `alembic.ini`, so run it through our command line from the project root, not as `alembic`:
+
+- `uv run financial-rag db upgrade` – apply all migrations (or up to a given revision)
+- `uv run financial-rag db downgrade <revision>` – undo migrations, for example `base` for an empty database
+- `uv run financial-rag db revision -m "message"` – generate a migration from the models; `--empty` for one written by hand. Review every generated file before committing it.
+
+`make test-integration` needs Docker: it starts its own Postgres container (same image as `compose.yaml`) and never touches the Compose database. It also fails when the models and the migrations disagree.
 
 ## Local services
 

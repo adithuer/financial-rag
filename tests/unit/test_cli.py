@@ -20,6 +20,9 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CONFIG_FILE", str(REPO_CONFIG))
     for name in ("LOGGING_LEVEL", "API_KEY"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("POSTGRES_USER", "test-user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test-password")
+    monkeypatch.setenv("POSTGRES_DB", "test-db")
 
 
 def test_config_show_prints_merged_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,6 +47,14 @@ def test_config_show_masks_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0
     assert "super-secret" not in result.stdout
     assert json.loads(result.stdout)["api_key"] == "**********"
+
+
+def test_config_show_masks_database_password() -> None:
+    result = runner.invoke(cli.app, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert "test-password" not in result.stdout
+    assert json.loads(result.stdout)["postgres_password"] == "**********"
 
 
 def test_invalid_config_stops_with_clear_message(
