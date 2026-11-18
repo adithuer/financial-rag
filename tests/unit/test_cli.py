@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from financial_rag import cli
 from financial_rag.config import Settings
+from financial_rag.ingestion.reference import LoadResult
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 
@@ -65,3 +66,34 @@ def test_invalid_config_stops_with_clear_message(
 
     assert result.exit_code == 1
     assert "Configuration error" in result.stderr
+
+
+def test_reference_load_missing_file() -> None:
+    result = runner.invoke(cli.app, ["reference", "load", "--file", "missing.yaml"])
+
+    assert result.exit_code == 1
+    assert "Reference data error" in result.stderr
+
+
+def test_reference_load_invalid_file(tmp_path: Path) -> None:
+    (tmp_path / "concepts.yaml").write_text(
+        "- code: a\n  statement: balance_sheet\n  parent: a\n  balance_side: debit\n"
+        "  labels: {de: [x], fr: [x], en: [x]}\n",
+        encoding="utf-8",
+    )
+    result = runner.invoke(cli.app, ["reference", "load", "--file", "concepts.yaml"])
+
+    assert result.exit_code == 1
+    assert "cycle: a" in result.stderr
+
+
+def test_reference_load_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_load(settings: Settings, file: Path) -> LoadResult:
+        assert file == Path("reference_data/concepts.yaml")
+        return LoadResult(concepts=32, seed_labels=192, skipped_labels=1)
+
+    monkeypatch.setattr(cli, "_load_reference", fake_load)
+    result = runner.invoke(cli.app, ["reference", "load"])
+
+    assert result.exit_code == 0
+    assert result.stdout == "32 concepts, 192 seed labels, 1 labels kept from review\n"

@@ -1,0 +1,308 @@
+# Balance sheet concepts: the minimum structure of Art. 959a CO.
+#
+# Source: German and French from the official text on Fedlex (SR 220, version in
+# force since 2026-10-01); English from the unofficial translation on
+# droit-bilingue.ch. The first label per language is the law's wording, with a
+# capital first letter and without "als Minusposten" / "as negative items" /
+# "en diminution des capitaux propres". Further labels are common short forms.
+# The first English label becomes concepts.label.
+#
+# Rules (checked by financial_rag.ingestion.reference):
+#   - every parent equals the sum of its children (step 15);
+#   - a label appears only once per language in this file;
+#   - balance_side is debit for assets and credit for liabilities and equity.
+#
+# Changes go through pull requests. Labels from customer documents never go
+# here: they belong in the concept_map table (step 23).
+
+# --- Assets (Art. 959a para. 1) ---------------------------------------------
+
+- code: total_assets
+  statement: balance_sheet
+  balance_side: debit
+  labels:
+    de: [Total Aktiven, Aktiven, Total Aktiva]
+    fr: [Total de l'actif, Actif, Total actif]
+    en: [Total assets, Assets]
+
+- code: current_assets
+  statement: balance_sheet
+  parent: total_assets
+  balance_side: debit
+  labels:
+    de: [Umlaufvermögen, Total Umlaufvermögen]
+    fr: [Actif circulant, Total actif circulant, Total de l'actif circulant]
+    en: [Current assets, Total current assets]
+
+- code: cash_and_listed_securities
+  statement: balance_sheet
+  parent: current_assets
+  balance_side: debit
+  labels:
+    de: [Flüssige Mittel und kurzfristig gehaltene Aktiven mit Börsenkurs, Flüssige Mittel]
+    fr: [Trésorerie et actifs cotés en bourse détenus à court terme, Trésorerie, Liquidités]
+    en: [Cash and cash equivalents and current assets with a stock exchange price, Cash and cash equivalents]
+
+- code: trade_receivables
+  statement: balance_sheet
+  parent: current_assets
+  balance_side: debit
+  labels:
+    de: [Forderungen aus Lieferungen und Leistungen]
+    fr: [Créances résultant de la vente de biens et de prestations de services, Créances clients]
+    en: [Trade receivables, Trade accounts receivable]
+
+- code: other_current_receivables
+  statement: balance_sheet
+  parent: current_assets
+  balance_side: debit
+  labels:
+    de: [Übrige kurzfristige Forderungen, Sonstige kurzfristige Forderungen]
+    fr: [Autres créances à court terme]
+    en: [Other current receivables]
+
+- code: inventories
+  statement: balance_sheet
+  parent: current_assets
+  balance_side: debit
+  labels:
+    de: [Vorräte und nicht fakturierte Dienstleistungen, Vorräte, Warenlager]
+    fr: [Stocks et prestations de services non facturées, Stocks]
+    en: [Inventories and non-invoiced services, Inventories]
+
+- code: prepaid_expenses
+  statement: balance_sheet
+  parent: current_assets
+  balance_side: debit
+  labels:
+    de: [Aktive Rechnungsabgrenzungen, Aktive Rechnungsabgrenzung]
+    fr: [Actifs de régularisation, Comptes de régularisation actifs]
+    en: [Accrued income and prepaid expenses, Prepaid expenses and accrued income]
+
+- code: non_current_assets
+  statement: balance_sheet
+  parent: total_assets
+  balance_side: debit
+  labels:
+    de: [Anlagevermögen, Total Anlagevermögen]
+    fr: [Actif immobilisé, Total actif immobilisé, Total de l'actif immobilisé]
+    en: [Capital assets, Non-current assets, Total non-current assets, Fixed assets]
+
+- code: financial_assets
+  statement: balance_sheet
+  parent: non_current_assets
+  balance_side: debit
+  labels:
+    de: [Finanzanlagen]
+    fr: [Immobilisations financières]
+    en: [Financial assets]
+
+- code: participations
+  statement: balance_sheet
+  parent: non_current_assets
+  balance_side: debit
+  labels:
+    de: [Beteiligungen]
+    fr: [Participations]
+    en: [Shareholdings, Participations]
+
+- code: property_plant_equipment
+  statement: balance_sheet
+  parent: non_current_assets
+  balance_side: debit
+  labels:
+    de: [Sachanlagen]
+    fr: [Immobilisations corporelles]
+    en: [Tangible fixed assets, "Property, plant and equipment"]
+
+- code: intangible_assets
+  statement: balance_sheet
+  parent: non_current_assets
+  balance_side: debit
+  labels:
+    de: [Immaterielle Werte, Immaterielle Anlagen]
+    fr: [Immobilisations incorporelles]
+    en: [Intangible fixed assets, Intangible assets]
+
+- code: unpaid_capital
+  statement: balance_sheet
+  parent: non_current_assets
+  balance_side: debit
+  labels:
+    de: ["Nicht einbezahltes Grund-, Gesellschafter- oder Stiftungskapital", Nicht einbezahltes Aktienkapital]
+    fr: [Capital social ou capital de la fondation non libéré, Capital-actions non libéré]
+    en: ["Non-paid up basic, shareholder or foundation capital", Unpaid share capital]
+
+# --- Liabilities and equity (Art. 959a para. 2) ------------------------------
+
+- code: total_liabilities_and_equity
+  statement: balance_sheet
+  balance_side: credit
+  labels:
+    de: [Total Passiven, Passiven, Total Passiva]
+    fr: [Total du passif, Passif, Total passif]
+    en: [Total liabilities and equity, Total liabilities and shareholders' equity, Liabilities and equity]
+
+# Not in Art. 959a, but shown on many balance sheets.
+- code: liabilities
+  statement: balance_sheet
+  parent: total_liabilities_and_equity
+  balance_side: credit
+  labels:
+    de: [Fremdkapital, Total Fremdkapital]
+    fr: [Capitaux étrangers, Total capitaux étrangers, Total des capitaux étrangers]
+    en: [Borrowed capital, Liabilities, Total liabilities]
+
+- code: current_liabilities
+  statement: balance_sheet
+  parent: liabilities
+  balance_side: credit
+  labels:
+    de: [Kurzfristiges Fremdkapital, Total kurzfristiges Fremdkapital]
+    fr: [Capitaux étrangers à court terme, Total capitaux étrangers à court terme]
+    en: [Current borrowed capital, Current liabilities, Total current liabilities]
+
+- code: trade_payables
+  statement: balance_sheet
+  parent: current_liabilities
+  balance_side: credit
+  labels:
+    de: [Verbindlichkeiten aus Lieferungen und Leistungen]
+    fr: [Dettes résultant de l’achat de biens et de prestations de services, Dettes fournisseurs]
+    en: [Trade creditors, Trade payables]
+
+- code: current_interest_bearing_liabilities
+  statement: balance_sheet
+  parent: current_liabilities
+  balance_side: credit
+  labels:
+    de: [Kurzfristige verzinsliche Verbindlichkeiten]
+    fr: [Dettes à court terme portant intérêt]
+    en: [Current interest-bearing liabilities]
+
+- code: other_current_liabilities
+  statement: balance_sheet
+  parent: current_liabilities
+  balance_side: credit
+  labels:
+    de: [Übrige kurzfristige Verbindlichkeiten, Sonstige kurzfristige Verbindlichkeiten]
+    fr: [Autres dettes à court terme]
+    en: [Other current liabilities]
+
+- code: accrued_expenses
+  statement: balance_sheet
+  parent: current_liabilities
+  balance_side: credit
+  labels:
+    de: [Passive Rechnungsabgrenzungen, Passive Rechnungsabgrenzung]
+    fr: [Passifs de régularisation, Comptes de régularisation passifs]
+    en: [Deferred income and accrued expenses, Accrued expenses and deferred income]
+
+- code: non_current_liabilities
+  statement: balance_sheet
+  parent: liabilities
+  balance_side: credit
+  labels:
+    de: [Langfristiges Fremdkapital, Total langfristiges Fremdkapital]
+    fr: [Capitaux étrangers à long terme, Total capitaux étrangers à long terme]
+    en: [Long-term borrowed capital, Non-current liabilities, Total non-current liabilities]
+
+- code: non_current_interest_bearing_liabilities
+  statement: balance_sheet
+  parent: non_current_liabilities
+  balance_side: credit
+  labels:
+    de: [Langfristige verzinsliche Verbindlichkeiten]
+    fr: [Dettes à long terme portant intérêt]
+    en: [Long-term interest-bearing liabilities]
+
+- code: other_non_current_liabilities
+  statement: balance_sheet
+  parent: non_current_liabilities
+  balance_side: credit
+  labels:
+    de: [Übrige langfristige Verbindlichkeiten, Sonstige langfristige Verbindlichkeiten]
+    fr: [Autres dettes à long terme]
+    en: [Other long-term liabilities]
+
+- code: provisions
+  statement: balance_sheet
+  parent: non_current_liabilities
+  balance_side: credit
+  labels:
+    de: [Rückstellungen sowie vom Gesetz vorgesehene ähnliche Positionen, Rückstellungen]
+    fr: [Provisions et postes analogues prévus par la loi, Provisions]
+    en: [Provisions and similar items required by law, Provisions]
+
+- code: equity
+  statement: balance_sheet
+  parent: total_liabilities_and_equity
+  balance_side: credit
+  labels:
+    de: [Eigenkapital, Total Eigenkapital]
+    fr: [Capitaux propres, Total capitaux propres, Total des capitaux propres]
+    en: [Shareholders’ equity, Equity, Total equity, Total shareholders' equity]
+
+- code: share_capital
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: ["Grund-, Gesellschafter- oder Stiftungskapital", Aktienkapital, Stammkapital]
+    fr: [Capital social ou capital de la fondation, Capital-actions, Capital social]
+    en: ["Basic, shareholder or foundation capital", Share capital]
+
+- code: legal_capital_reserves
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: [Gesetzliche Kapitalreserve, Gesetzliche Kapitalreserven]
+    fr: [Réserve légale issue du capital]
+    en: [Statutory capital reserves, Legal capital reserves]
+
+- code: legal_retained_earnings
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: [Gesetzliche Gewinnreserve, Gesetzliche Gewinnreserven]
+    fr: [Réserve légale issue du bénéfice]
+    en: [Statutory retained earnings, Legal retained earnings]
+
+- code: voluntary_retained_earnings
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: [Freiwillige Gewinnreserven]
+    fr: [Réserves facultatives issues du bénéfice]
+    en: [Voluntary retained earnings]
+
+# Stored as negative values (step 14), so the sum of equity still holds.
+- code: treasury_shares
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: [Eigene Kapitalanteile, Eigene Aktien]
+    fr: [Propres parts du capital, Actions propres]
+    en: [Own capital shares, Treasury shares]
+
+- code: profit_loss_carried_forward
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: [Gewinnvortrag oder Verlustvortrag, Gewinnvortrag, Verlustvortrag]
+    fr: [Bénéfice reporté ou perte reportée, Bénéfice reporté, Perte reportée]
+    en: [Profit carried forward or loss carried forward, Profit carried forward, Loss carried forward]
+
+- code: profit_loss_for_the_year
+  statement: balance_sheet
+  parent: equity
+  balance_side: credit
+  labels:
+    de: [Jahresgewinn oder Jahresverlust, Jahresgewinn, Jahresverlust]
+    fr: [Bénéfice de l’exercice ou perte de l’exercice, Bénéfice de l'exercice, Perte de l'exercice]
+    en: [Annual profit or annual loss, Annual profit, Annual loss, Profit for the year, Loss for the year]

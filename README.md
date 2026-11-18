@@ -57,6 +57,12 @@ The tables are defined in `src/financial_rag/db/models.py`, and Alembic migratio
 
 `make test-integration` needs Docker: it starts its own Postgres container (same image as `compose.yaml`) and never touches the Compose database. It also fails when the models and the migrations disagree.
 
+## Reference data
+
+`reference_data/concepts.yaml` lists the balance sheet line items (Art. 959a CO) with their hierarchy and their labels in German, French and English. Load it after `db upgrade`, and again after every change to the file:
+
+- `uv run financial-rag reference load` – write the concepts and seed their labels into `concept_map` (`--file` for another file). Running it again changes nothing. It never touches mappings set in review, and it stops if a concept in the database is missing from the file.
+
 ## Local services
 
 Docker Compose runs the services our code talks to, defined in `compose.yaml`. Our own code runs on the host with `uv run`. Every port is bound to `127.0.0.1` only.

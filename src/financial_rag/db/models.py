@@ -133,8 +133,12 @@ class ConceptMap(Base):
     raw_label: Mapped[str] = mapped_column(primary_key=True)
     language: Mapped[str] = mapped_column(primary_key=True)
     concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id"), index=True)
-    # "seed" for labels from concepts.yaml (step 6), otherwise the reviewer.
+    # Who set the mapping and when: "seed" for labels from concepts.yaml
+    # (step 6), otherwise the reviewer.
     set_by: Mapped[str]
+    set_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Chunk(Base):
