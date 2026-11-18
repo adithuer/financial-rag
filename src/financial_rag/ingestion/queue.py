@@ -1,0 +1,91 @@
+"""The job queue: the only module that knows Procrastinate.
+
+The rest of the code calls enqueue() and run_worker(), so swapping the queue
+library changes this file and the migration that creates its tables.
+"""
+
+from collections.abc import Collection
+
+from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
+from procrastinate.types import JSONDict
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from financial_rag.config import Settings
+from financial_rag.db.session import create_engine, create_sessionmaker
+from financial_rag.ingestion.tasks import mark_failed, process_document
+
+# A failing job runs 1 + RETRIES times, RETRY_WAIT_SECONDS apart.
+RETRIES = 3
+RETRY_WAIT_SECONDS = 5
+
+# Never connected itself: enqueue() uses the caller's connection, and
+# run_worker() swaps in a connector built from the settings.
+app = App(connector=PsycopgConnector())
+
+
+# The name is stored with each job, so it must not change while jobs wait.
+@app.task(
+    name="process_document",
+    pass_context=True,
+    retry=RetryStrategy(max_attempts=RETRIES, wait=RETRY_WAIT_SECONDS),
+)
+async def process_document_job(context: JobContext, document_id: int) -> None:
+    worker = context.additional_context
+    try:
+        await process_document(worker["sessions"], worker["archive_root"], document_id)
+    except Exception as error:
+        # job.attempts counts the earlier runs; RetryStrategy stops retrying
+        # once it reaches max_attempts, so this run was the last one.
+        if context.job.attempts >= RETRIES:
+            await mark_failed(worker["sessions"], document_id, error)
+        raise
+
+
+async def enqueue(session: AsyncSession, document_ids: Collection[int]) -> None:
+    """Queue one process_document job per document, in the session's transaction.
+
+    The jobs are committed or rolled back with the caller's other changes, so
+    a document is never registered without its job, or the reverse.
+    """
+    if not document_ids:
+        return
+    connection = await session.connection()
+    raw = await connection.get_raw_connection()
+    jobs: list[JSONDict] = [
+        {"document_id": document_id} for document_id in document_ids
+    ]
+    deferrer = process_document_job.configure(connection=raw.driver_connection)
+    await deferrer.batch_defer_async(*jobs)
+
+
+async def run_worker(settings: Settings) -> None:
+    """Process queued jobs one at a time until stopped.
+
+    SIGINT (Ctrl+C), SIGTERM or cancelling the task lets the running job
+    finish, then returns.
+    """
+    connector = PsycopgConnector(
+        # Passed to psycopg_pool.AsyncConnectionPool.
+        # TODO(step 26): its default of 4 connections per worker, times 40
+        # workers, exceeds Postgres's default max_connections of 100.
+        kwargs={
+            "host": settings.database.host,
+            "port": settings.database.port,
+            "user": settings.postgres_user,
+            "password": settings.postgres_password.get_secret_value(),
+            "dbname": settings.postgres_db,
+        },
+    )
+    engine = create_engine(settings)
+    try:
+        with app.replace_connector(connector) as worker_app:
+            async with worker_app.open_async():
+                await worker_app.run_worker_async(
+                    concurrency=1,
+                    additional_context={
+                        "sessions": create_sessionmaker(engine),
+                        "archive_root": settings.archive_root,
+                    },
+                )
+    finally:
+        await engine.dispose()

@@ -13,7 +13,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import Connection, delete, func, inspect, select, text
 
 from financial_rag.config import Settings
-from financial_rag.db.migrate import alembic_config
+from financial_rag.db.migrate import alembic_config, include_name
 from financial_rag.db.models import (
     EMBEDDING_DIM,
     Base,
@@ -38,6 +38,13 @@ TABLES = {
     "review_items",
     "request_log",
 }
+# Created by Procrastinate's schema.sql, not by our models.
+QUEUE_TABLES = {
+    "procrastinate_jobs",
+    "procrastinate_events",
+    "procrastinate_periodic_defers",
+    "procrastinate_workers",
+}
 
 
 def run_sync[T](settings: Settings, function: Callable[[Connection], T]) -> T:
@@ -61,6 +68,18 @@ def extensions(connection: Connection) -> set[str]:
     return set(connection.scalars(text("SELECT extname FROM pg_extension")))
 
 
+def queue_functions_and_types(connection: Connection) -> set[str]:
+    return set(
+        connection.scalars(
+            text(
+                "SELECT proname FROM pg_proc WHERE starts_with(proname, 'procrastinate_')"
+                " UNION SELECT typname FROM pg_type"
+                " WHERE starts_with(typname, 'procrastinate_')"
+            )
+        )
+    )
+
+
 def index_definitions(connection: Connection) -> dict[str, str]:
     rows = connection.execute(
         text("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'")
@@ -69,12 +88,19 @@ def index_definitions(connection: Connection) -> dict[str, str]:
 
 
 def schema_diff(connection: Connection) -> list[Any]:
-    return compare_metadata(MigrationContext.configure(connection), Base.metadata)
+    # The same filter as migrations/env.py, which hides the queue tables.
+    context = MigrationContext.configure(
+        connection, opts={"include_name": include_name}
+    )
+    return compare_metadata(context, Base.metadata)
 
 
 def test_upgrade_creates_schema(migrated: Settings) -> None:
-    assert run_sync(migrated, tables) == TABLES | {"alembic_version"}
+    assert run_sync(migrated, tables) == TABLES | QUEUE_TABLES | {"alembic_version"}
     assert {"vector", "pg_trgm"} <= run_sync(migrated, extensions)
+    assert "procrastinate_defer_jobs_v1" in run_sync(
+        migrated, queue_functions_and_types
+    )
 
     indexes = run_sync(migrated, index_definitions)
     assert "USING gin (name gin_trgm_ops)" in indexes["ix_companies_name_trgm"]
@@ -93,6 +119,7 @@ def test_downgrade_base_removes_everything(settings: Settings) -> None:
 
     assert run_sync(settings, tables) == {"alembic_version"}
     assert not {"vector", "pg_trgm"} & run_sync(settings, extensions)
+    assert run_sync(settings, queue_functions_and_types) == set()
 
 
 async def round_trip(settings: Settings) -> None:

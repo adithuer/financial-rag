@@ -13,6 +13,7 @@ from financial_rag.config import Settings
 from financial_rag.db.migrate import alembic_config
 from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion.importer import ImportResult, import_archive
+from financial_rag.ingestion.queue import run_worker
 from financial_rag.ingestion.reference import (
     LoadResult,
     load_reference,
@@ -122,3 +123,9 @@ def import_command(ctx: typer.Context) -> None:
         typer.echo(f"Archive error: {error}", err=True)
         raise typer.Exit(code=1) from None
     typer.echo(", ".join(f"{n} {name}" for name, n in asdict(result).items()))
+
+
+@app.command("worker")
+def worker_command(ctx: typer.Context) -> None:
+    """Process queued documents one at a time until stopped (Ctrl+C)."""
+    asyncio.run(run_worker(ctx.obj))

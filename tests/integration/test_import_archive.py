@@ -1,42 +1,23 @@
 """Importing the fixture PDFs into a real Postgres."""
 
-import asyncio
 import hashlib
 import os
 import shutil
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from helpers import FIXTURES, in_transaction, jobs
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
 from financial_rag.db.models import Document
-from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion.importer import ImportResult, import_archive
 
 pytestmark = pytest.mark.integration
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "pdfs"
 FIXTURE_COUNT = len(list(FIXTURES.glob("*.pdf")))
-
-
-def in_transaction[T](
-    settings: Settings, work: Callable[[AsyncSession], Awaitable[T]]
-) -> T:
-    """Run work in one committed transaction (rolled back if it raises)."""
-
-    async def main() -> T:
-        engine = create_engine(settings)
-        try:
-            async with create_sessionmaker(engine).begin() as session:
-                return await work(session)
-        finally:
-            await engine.dispose()
-
-    return asyncio.run(main())
 
 
 def run_import(settings: Settings, root: Path) -> ImportResult:
@@ -75,16 +56,6 @@ def snapshot(root: Path) -> dict[str, tuple[int, int, str]]:
         )
         for entry in [root, *root.rglob("*")]
     }
-
-
-@pytest.fixture
-def archive(tmp_path: Path) -> Path:
-    """A copy of the fixture PDFs; copy2 keeps their modification times."""
-    root = tmp_path / "archive"
-    root.mkdir()
-    for pdf in FIXTURES.glob("*.pdf"):
-        shutil.copy2(pdf, root)
-    return root
 
 
 def test_importing_twice_registers_each_pdf_once(
@@ -217,6 +188,56 @@ def test_missing_archive_changes_nothing(
         run_import(migrated, tmp_path / "not-mounted")
 
     assert documents(migrated) == before
+
+
+def queued_ids(settings: Settings) -> list[int]:
+    """Document id of every job, sorted; a document queued twice appears twice."""
+    queued = jobs(settings)
+    assert {task for task, _ in queued} <= {"process_document"}
+    return [document_id for _, document_id in queued]
+
+
+def test_each_new_document_is_queued_once(migrated: Settings, archive: Path) -> None:
+    run_import(migrated, archive)
+    (archive / "de_basic.pdf").rename(archive / "renamed.pdf")  # moved: no job
+    run_import(migrated, archive)
+    run_import(migrated, archive)
+
+    ids = sorted(row.id for row in documents(migrated).values())
+    assert len(ids) == FIXTURE_COUNT
+    assert queued_ids(migrated) == ids
+
+
+def test_replaced_file_queues_only_the_new_document(
+    migrated: Settings, archive: Path
+) -> None:
+    run_import(migrated, archive)
+    path = archive / "de_basic.pdf"
+    path.write_bytes(path.read_bytes() + b"\n% corrected\n")
+
+    run_import(migrated, archive)
+
+    # The superseded document keeps its one job from the first import.
+    ids = sorted(row.id for row in documents(migrated).values())
+    assert len(ids) == FIXTURE_COUNT + 1
+    assert queued_ids(migrated) == ids
+
+
+def test_restored_document_is_queued_again(
+    migrated: Settings, archive: Path, tmp_path: Path
+) -> None:
+    run_import(migrated, archive)
+    path = archive / "de_basic.pdf"
+    document_id = documents(migrated)[sha256(path)].id
+    outside = path.rename(tmp_path / "outside.pdf")
+    run_import(migrated, archive)  # missing: no job
+    outside.rename(path)
+
+    run_import(migrated, archive)  # restored
+
+    queued = queued_ids(migrated)
+    assert len(queued) == FIXTURE_COUNT + 1
+    assert queued.count(document_id) == 2
 
 
 def test_importer_never_writes_into_the_archive(

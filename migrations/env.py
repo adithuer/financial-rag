@@ -5,6 +5,7 @@ import asyncio
 from alembic import context
 from sqlalchemy.engine import Connection
 
+from financial_rag.db.migrate import include_name
 from financial_rag.db.models import Base
 from financial_rag.db.session import create_engine
 
@@ -16,7 +17,11 @@ if context.is_offline_mode():
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=Base.metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=Base.metadata,
+        include_name=include_name,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

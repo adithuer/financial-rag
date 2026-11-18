@@ -69,6 +69,8 @@ class Document(Base):
     file_size: Mapped[int] = mapped_column(BigInteger)
     file_mtime: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str]
+    # Why processing failed after its last retry; set together with "failed".
+    error: Mapped[str | None]
     # Filled by extraction, after the importer has created the row.
     doc_type: Mapped[str | None]
     company_id: Mapped[int | None] = mapped_column(

@@ -1,7 +1,6 @@
-"""Importer: registers the PDFs under ARCHIVE_ROOT, which it only ever reads."""
+"""Importer: registers and queues the PDFs under ARCHIVE_ROOT, which it only ever reads."""
 
 import asyncio
-import hashlib
 import logging
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -12,18 +11,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.db.models import Document
+from financial_rag.ingestion.documents import (
+    MISSING,
+    REGISTERED,
+    SUPERSEDED,
+    file_sha256,
+)
+from financial_rag.ingestion.queue import enqueue
 
 logger = logging.getLogger(__name__)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-
-# The documents.status values the importer sets; later stages add their own.
-# Found, and nothing has processed it yet.
-REGISTERED = "registered"
-# An older version: its path now holds different content.
-SUPERSEDED = "superseded"
-# Its content is nowhere in the archive any more.
-MISSING = "missing"
 
 
 @dataclass(frozen=True)
@@ -54,12 +52,6 @@ def scan_archive(root: Path) -> dict[str, FileInfo]:
     return files
 
 
-def file_sha256(path: Path) -> str:
-    """Hex SHA-256 of the file; the only place the importer opens a file."""
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
 @dataclass(frozen=True)
 class ImportResult:
     # New documents.
@@ -85,7 +77,8 @@ async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
 
     A document is its content (the hash): it follows its file when the file
     moves, and a path with new content gets a new document. Every rule looks at
-    the whole scan, so the order in which files are found doesn't matter.
+    the whole scan, so the order in which files are found doesn't matter. Each
+    new or restored document gets a job, in the same transaction.
     """
     files = await asyncio.to_thread(scan_archive, root)
     documents = list(await session.scalars(select(Document)))
@@ -97,6 +90,8 @@ async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
         if document.status not in (SUPERSEDED, MISSING)
     }
     counts: Counter[str] = Counter()
+    # Registered or restored in this run: each one is processed (again).
+    to_process: list[Document] = []
 
     # Hash only files whose path, size or modification time changed.
     hashes: dict[str, str] = {}
@@ -118,9 +113,11 @@ async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
         if document is None:
             document = Document(sha256=sha256, file_path=paths[0], status=REGISTERED)
             session.add(document)
+            to_process.append(document)
             counts["registered"] += 1
         elif document.status in (SUPERSEDED, MISSING):
             document.status = REGISTERED
+            to_process.append(document)
             counts["restored"] += 1
         elif document.file_path in paths:
             counts["unchanged"] += 1
@@ -151,4 +148,7 @@ async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
             document.status = MISSING
             counts["missing"] += 1
 
+    # Gives new documents their ids; the jobs are committed with them.
+    await session.flush()
+    await enqueue(session, [document.id for document in to_process])
     return ImportResult(**counts)

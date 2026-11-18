@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from financial_rag.ingestion.importer import FileInfo, file_sha256, scan_archive
+from financial_rag.ingestion.documents import file_sha256
+from financial_rag.ingestion.importer import FileInfo, scan_archive
 
 
 def write(path: Path, content: bytes = b"%PDF-1.7") -> Path:

@@ -1,11 +1,13 @@
 """A fresh Postgres container per test run, migrated from empty for each test."""
 
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 import yaml
 from alembic import command
+from helpers import FIXTURES
 from testcontainers.community.postgres import PostgresContainer
 
 from financial_rag.config import DatabaseSettings, Settings
@@ -48,3 +50,13 @@ def migrated(settings: Settings) -> Iterator[Settings]:
     command.upgrade(config, "head")
     yield settings
     command.downgrade(config, "base")
+
+
+@pytest.fixture
+def archive(tmp_path: Path) -> Path:
+    """A copy of the fixture PDFs; copy2 keeps their modification times."""
+    root = tmp_path / "archive"
+    root.mkdir()
+    for pdf in FIXTURES.glob("*.pdf"):
+        shutil.copy2(pdf, root)
+    return root

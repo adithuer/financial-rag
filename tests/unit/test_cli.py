@@ -115,6 +115,19 @@ def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def test_worker_command_runs_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[Settings] = []
+
+    async def fake_run_worker(settings: Settings) -> None:
+        calls.append(settings)
+
+    monkeypatch.setattr(cli, "run_worker", fake_run_worker)
+    result = runner.invoke(cli.app, ["worker"])
+
+    assert result.exit_code == 0
+    assert [settings.postgres_db for settings in calls] == ["test-db"]
+
+
 def test_import_missing_archive() -> None:
     # The working directory is an empty tmp_path, so .data doesn't exist. The
     # scan fails before the first query, so no database is needed.
