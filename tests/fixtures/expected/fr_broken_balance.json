@@ -1,0 +1,567 @@
+{
+  "pdf": "fr_broken_balance.pdf",
+  "doc_type": "balance_sheet",
+  "language": "fr",
+  "company": "Atelier Bois Modèle Sàrl",
+  "report_date": "2024-12-31",
+  "scope": "single_entity",
+  "failed_checks": [
+    "balance"
+  ],
+  "tables": [
+    {
+      "table_type": "balance_sheet",
+      "caption": "en CHF",
+      "currency": "CHF",
+      "scale": 1,
+      "page_from": 1,
+      "page_to": 1,
+      "columns": [
+        {
+          "label": "31.12.2024",
+          "period_end": "2024-12-31"
+        },
+        {
+          "label": "31.12.2023",
+          "period_end": "2023-12-31"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Actif",
+          "total": false
+        },
+        {
+          "label": "Actif circulant",
+          "total": false
+        },
+        {
+          "label": "Trésorerie",
+          "total": false
+        },
+        {
+          "label": "Créances clients",
+          "total": false
+        },
+        {
+          "label": "Stocks",
+          "total": false
+        },
+        {
+          "label": "Actifs de régularisation",
+          "total": false
+        },
+        {
+          "label": "Total actif circulant",
+          "total": true
+        },
+        {
+          "label": "Actif immobilisé",
+          "total": false
+        },
+        {
+          "label": "Immobilisations corporelles",
+          "total": false
+        },
+        {
+          "label": "Total actif immobilisé",
+          "total": true
+        },
+        {
+          "label": "Total de l'actif",
+          "total": true
+        },
+        {
+          "label": "Passif",
+          "total": false
+        },
+        {
+          "label": "Capitaux étrangers à court terme",
+          "total": false
+        },
+        {
+          "label": "Dettes fournisseurs",
+          "total": false
+        },
+        {
+          "label": "Compte courant associé",
+          "total": false
+        },
+        {
+          "label": "Passifs de régularisation",
+          "total": false
+        },
+        {
+          "label": "Total capitaux étrangers à court terme",
+          "total": true
+        },
+        {
+          "label": "Capitaux étrangers à long terme",
+          "total": false
+        },
+        {
+          "label": "Dettes à long terme portant intérêt",
+          "total": false
+        },
+        {
+          "label": "Total capitaux étrangers à long terme",
+          "total": true
+        },
+        {
+          "label": "Total capitaux étrangers",
+          "total": true
+        },
+        {
+          "label": "Capitaux propres",
+          "total": false
+        },
+        {
+          "label": "Capital social",
+          "total": false
+        },
+        {
+          "label": "Réserve légale issue du bénéfice",
+          "total": false
+        },
+        {
+          "label": "Bénéfice reporté",
+          "total": false
+        },
+        {
+          "label": "Bénéfice de l'exercice",
+          "total": false
+        },
+        {
+          "label": "Total capitaux propres",
+          "total": true
+        },
+        {
+          "label": "Total du passif",
+          "total": true
+        }
+      ],
+      "facts": [
+        {
+          "row_index": 2,
+          "row_label": "Trésorerie",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "48 312,65",
+          "value": "48312.65",
+          "concept": "cash_and_listed_securities",
+          "page": 1
+        },
+        {
+          "row_index": 2,
+          "row_label": "Trésorerie",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "39 870,20",
+          "value": "39870.20",
+          "concept": "cash_and_listed_securities",
+          "page": 1
+        },
+        {
+          "row_index": 3,
+          "row_label": "Créances clients",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "96 540,30",
+          "value": "96540.30",
+          "concept": "trade_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 3,
+          "row_label": "Créances clients",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "88 215,75",
+          "value": "88215.75",
+          "concept": "trade_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 4,
+          "row_label": "Stocks",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "31 280,00",
+          "value": "31280.00",
+          "concept": "inventories",
+          "page": 1
+        },
+        {
+          "row_index": 4,
+          "row_label": "Stocks",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "27 940,00",
+          "value": "27940.00",
+          "concept": "inventories",
+          "page": 1
+        },
+        {
+          "row_index": 5,
+          "row_label": "Actifs de régularisation",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "2 415,50",
+          "value": "2415.50",
+          "concept": "prepaid_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 5,
+          "row_label": "Actifs de régularisation",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "1 980,00",
+          "value": "1980.00",
+          "concept": "prepaid_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 6,
+          "row_label": "Total actif circulant",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "178 548,45",
+          "value": "178548.45",
+          "concept": "current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 6,
+          "row_label": "Total actif circulant",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "158 005,95",
+          "value": "158005.95",
+          "concept": "current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 8,
+          "row_label": "Immobilisations corporelles",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "74 600,00",
+          "value": "74600.00",
+          "concept": "property_plant_equipment",
+          "page": 1
+        },
+        {
+          "row_index": 8,
+          "row_label": "Immobilisations corporelles",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "82 350,00",
+          "value": "82350.00",
+          "concept": "property_plant_equipment",
+          "page": 1
+        },
+        {
+          "row_index": 9,
+          "row_label": "Total actif immobilisé",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "74 600,00",
+          "value": "74600.00",
+          "concept": "non_current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 9,
+          "row_label": "Total actif immobilisé",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "82 350,00",
+          "value": "82350.00",
+          "concept": "non_current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 10,
+          "row_label": "Total de l'actif",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "253 148,45",
+          "value": "253148.45",
+          "concept": "total_assets",
+          "page": 1
+        },
+        {
+          "row_index": 10,
+          "row_label": "Total de l'actif",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "240 355,95",
+          "value": "240355.95",
+          "concept": "total_assets",
+          "page": 1
+        },
+        {
+          "row_index": 13,
+          "row_label": "Dettes fournisseurs",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "41 725,80",
+          "value": "41725.80",
+          "concept": "trade_payables",
+          "page": 1
+        },
+        {
+          "row_index": 13,
+          "row_label": "Dettes fournisseurs",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "38 460,15",
+          "value": "38460.15",
+          "concept": "trade_payables",
+          "page": 1
+        },
+        {
+          "row_index": 14,
+          "row_label": "Compte courant associé",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "12 000,00",
+          "value": "12000.00",
+          "concept": "other_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 14,
+          "row_label": "Compte courant associé",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "15 000,00",
+          "value": "15000.00",
+          "concept": "other_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 15,
+          "row_label": "Passifs de régularisation",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "8 940,00",
+          "value": "8940.00",
+          "concept": "accrued_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 15,
+          "row_label": "Passifs de régularisation",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "7 615,40",
+          "value": "7615.40",
+          "concept": "accrued_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 16,
+          "row_label": "Total capitaux étrangers à court terme",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "62 665,80",
+          "value": "62665.80",
+          "concept": "current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 16,
+          "row_label": "Total capitaux étrangers à court terme",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "61 075,55",
+          "value": "61075.55",
+          "concept": "current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 18,
+          "row_label": "Dettes à long terme portant intérêt",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "60 000,00",
+          "value": "60000.00",
+          "concept": "non_current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 18,
+          "row_label": "Dettes à long terme portant intérêt",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "70 000,00",
+          "value": "70000.00",
+          "concept": "non_current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 19,
+          "row_label": "Total capitaux étrangers à long terme",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "60 000,00",
+          "value": "60000.00",
+          "concept": "non_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 19,
+          "row_label": "Total capitaux étrangers à long terme",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "70 000,00",
+          "value": "70000.00",
+          "concept": "non_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 20,
+          "row_label": "Total capitaux étrangers",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "122 665,80",
+          "value": "122665.80",
+          "concept": "liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 20,
+          "row_label": "Total capitaux étrangers",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "131 075,55",
+          "value": "131075.55",
+          "concept": "liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 22,
+          "row_label": "Capital social",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "20 000,00",
+          "value": "20000.00",
+          "concept": "share_capital",
+          "page": 1
+        },
+        {
+          "row_index": 22,
+          "row_label": "Capital social",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "20 000,00",
+          "value": "20000.00",
+          "concept": "share_capital",
+          "page": 1
+        },
+        {
+          "row_index": 23,
+          "row_label": "Réserve légale issue du bénéfice",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "10 000,00",
+          "value": "10000.00",
+          "concept": "legal_retained_earnings",
+          "page": 1
+        },
+        {
+          "row_index": 23,
+          "row_label": "Réserve légale issue du bénéfice",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "10 000,00",
+          "value": "10000.00",
+          "concept": "legal_retained_earnings",
+          "page": 1
+        },
+        {
+          "row_index": 24,
+          "row_label": "Bénéfice reporté",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "69 280,40",
+          "value": "69280.40",
+          "concept": "profit_loss_carried_forward",
+          "page": 1
+        },
+        {
+          "row_index": 24,
+          "row_label": "Bénéfice reporté",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "57 639,55",
+          "value": "57639.55",
+          "concept": "profit_loss_carried_forward",
+          "page": 1
+        },
+        {
+          "row_index": 25,
+          "row_label": "Bénéfice de l'exercice",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "28 082,25",
+          "value": "28082.25",
+          "concept": "profit_loss_for_the_year",
+          "page": 1
+        },
+        {
+          "row_index": 25,
+          "row_label": "Bénéfice de l'exercice",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "21 640,85",
+          "value": "21640.85",
+          "concept": "profit_loss_for_the_year",
+          "page": 1
+        },
+        {
+          "row_index": 26,
+          "row_label": "Total capitaux propres",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "127 362,65",
+          "value": "127362.65",
+          "concept": "equity",
+          "page": 1
+        },
+        {
+          "row_index": 26,
+          "row_label": "Total capitaux propres",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "109 280,40",
+          "value": "109280.40",
+          "concept": "equity",
+          "page": 1
+        },
+        {
+          "row_index": 27,
+          "row_label": "Total du passif",
+          "col_label": "31.12.2024",
+          "period_end": "2024-12-31",
+          "printed": "250 028,45",
+          "value": "250028.45",
+          "concept": "total_liabilities_and_equity",
+          "page": 1
+        },
+        {
+          "row_index": 27,
+          "row_label": "Total du passif",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "240 355,95",
+          "value": "240355.95",
+          "concept": "total_liabilities_and_equity",
+          "page": 1
+        }
+      ]
+    }
+  ]
+}

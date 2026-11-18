@@ -1,0 +1,32 @@
+# Not a financial statement: an invitation to the general meeting of the
+# company in de_basic. It has no table, but its text says "Bilanzgewinn" and
+# gives amounts, a trap for keyword rules (step 11 must classify it unknown).
+# The amounts match de_basic: profit carried forward plus profit for the year.
+
+doc_type: unknown
+language: de
+
+css: |
+  p.text { font-size: 10pt; margin: 0 0 3mm; }
+letterhead: [Muster AG, Industriestrasse 12, 8952 Schlieren]
+intro:
+  - An die Aktionärinnen und Aktionäre der Muster AG
+  - Schlieren, 28. April 2025
+title: Einladung zur ordentlichen Generalversammlung
+text:
+  - Der Verwaltungsrat lädt Sie zur ordentlichen Generalversammlung ein.
+  - "Datum: Donnerstag, 22. Mai 2025, 17.00 Uhr"
+  - "Ort: Sitzungszimmer der Muster AG, Industriestrasse 12, 8952 Schlieren"
+  - Traktanden
+  - 1. Genehmigung des Lageberichts und der Jahresrechnung 2024
+  - >-
+    2. Verwendung des Bilanzgewinns: Der Verwaltungsrat beantragt, aus dem
+    Bilanzgewinn von CHF 310'870.35 eine Dividende von CHF 20'000.00
+    auszuschütten und CHF 290'870.35 auf die neue Rechnung vorzutragen.
+  - 3. Entlastung der Mitglieder des Verwaltungsrates
+  - 4. Wahl der Mitglieder des Verwaltungsrates
+  - >-
+    Der Geschäftsbericht mit der Jahresrechnung liegt ab dem 1. Mai 2025 am
+    Sitz der Gesellschaft zur Einsicht auf.
+  - Für den Verwaltungsrat
+  - Max Muster, Präsident

@@ -1,0 +1,651 @@
+{
+  "pdf": "de_prior_year.pdf",
+  "doc_type": "balance_sheet",
+  "language": "de",
+  "company": "Muster AG",
+  "report_date": "2023-12-31",
+  "scope": "single_entity",
+  "failed_checks": [],
+  "tables": [
+    {
+      "table_type": "balance_sheet",
+      "caption": "in CHF",
+      "currency": "CHF",
+      "scale": 1,
+      "page_from": 1,
+      "page_to": 1,
+      "columns": [
+        {
+          "label": "31.12.2023",
+          "period_end": "2023-12-31"
+        },
+        {
+          "label": "31.12.2022",
+          "period_end": "2022-12-31"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Aktiven",
+          "total": false
+        },
+        {
+          "label": "Umlaufvermögen",
+          "total": false
+        },
+        {
+          "label": "Flüssige Mittel",
+          "total": false
+        },
+        {
+          "label": "Forderungen aus Lieferungen und Leistungen",
+          "total": false
+        },
+        {
+          "label": "Übrige kurzfristige Forderungen",
+          "total": false
+        },
+        {
+          "label": "Vorräte",
+          "total": false
+        },
+        {
+          "label": "Aktive Rechnungsabgrenzungen",
+          "total": false
+        },
+        {
+          "label": "Total Umlaufvermögen",
+          "total": true
+        },
+        {
+          "label": "Anlagevermögen",
+          "total": false
+        },
+        {
+          "label": "Finanzanlagen",
+          "total": false
+        },
+        {
+          "label": "Sachanlagen",
+          "total": false
+        },
+        {
+          "label": "Total Anlagevermögen",
+          "total": true
+        },
+        {
+          "label": "Total Aktiven",
+          "total": true
+        },
+        {
+          "label": "Passiven",
+          "total": false
+        },
+        {
+          "label": "Kurzfristiges Fremdkapital",
+          "total": false
+        },
+        {
+          "label": "Verbindlichkeiten aus Lieferungen und Leistungen",
+          "total": false
+        },
+        {
+          "label": "Bankverbindlichkeiten",
+          "total": false
+        },
+        {
+          "label": "Übrige kurzfristige Verbindlichkeiten",
+          "total": false
+        },
+        {
+          "label": "Passive Rechnungsabgrenzungen",
+          "total": false
+        },
+        {
+          "label": "Total kurzfristiges Fremdkapital",
+          "total": true
+        },
+        {
+          "label": "Langfristiges Fremdkapital",
+          "total": false
+        },
+        {
+          "label": "Langfristige verzinsliche Verbindlichkeiten",
+          "total": false
+        },
+        {
+          "label": "Rückstellungen",
+          "total": false
+        },
+        {
+          "label": "Total langfristiges Fremdkapital",
+          "total": true
+        },
+        {
+          "label": "Total Fremdkapital",
+          "total": true
+        },
+        {
+          "label": "Eigenkapital",
+          "total": false
+        },
+        {
+          "label": "Aktienkapital",
+          "total": false
+        },
+        {
+          "label": "Gesetzliche Gewinnreserve",
+          "total": false
+        },
+        {
+          "label": "Gewinnvortrag",
+          "total": false
+        },
+        {
+          "label": "Jahresgewinn",
+          "total": false
+        },
+        {
+          "label": "Total Eigenkapital",
+          "total": true
+        },
+        {
+          "label": "Total Passiven",
+          "total": true
+        }
+      ],
+      "facts": [
+        {
+          "row_index": 2,
+          "row_label": "Flüssige Mittel",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "152'310.80",
+          "value": "152310.80",
+          "concept": "cash_and_listed_securities",
+          "page": 1
+        },
+        {
+          "row_index": 2,
+          "row_label": "Flüssige Mittel",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "118'640.20",
+          "value": "118640.20",
+          "concept": "cash_and_listed_securities",
+          "page": 1
+        },
+        {
+          "row_index": 3,
+          "row_label": "Forderungen aus Lieferungen und Leistungen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "287'115.45",
+          "value": "287115.45",
+          "concept": "trade_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 3,
+          "row_label": "Forderungen aus Lieferungen und Leistungen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "265'390.75",
+          "value": "265390.75",
+          "concept": "trade_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 4,
+          "row_label": "Übrige kurzfristige Forderungen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "2'150.00",
+          "value": "2150.00",
+          "concept": "other_current_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 5,
+          "row_label": "Vorräte",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "241'560.90",
+          "value": "241560.90",
+          "concept": "inventories",
+          "page": 1
+        },
+        {
+          "row_index": 5,
+          "row_label": "Vorräte",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "254'210.35",
+          "value": "254210.35",
+          "concept": "inventories",
+          "page": 1
+        },
+        {
+          "row_index": 6,
+          "row_label": "Aktive Rechnungsabgrenzungen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "9'875.40",
+          "value": "9875.40",
+          "concept": "prepaid_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 6,
+          "row_label": "Aktive Rechnungsabgrenzungen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "8'960.10",
+          "value": "8960.10",
+          "concept": "prepaid_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 7,
+          "row_label": "Total Umlaufvermögen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "690'862.55",
+          "value": "690862.55",
+          "concept": "current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 7,
+          "row_label": "Total Umlaufvermögen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "649'351.40",
+          "value": "649351.40",
+          "concept": "current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 9,
+          "row_label": "Finanzanlagen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "50'000.00",
+          "value": "50000.00",
+          "concept": "financial_assets",
+          "page": 1
+        },
+        {
+          "row_index": 9,
+          "row_label": "Finanzanlagen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "50'000.00",
+          "value": "50000.00",
+          "concept": "financial_assets",
+          "page": 1
+        },
+        {
+          "row_index": 10,
+          "row_label": "Sachanlagen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "412'300.00",
+          "value": "412300.00",
+          "concept": "property_plant_equipment",
+          "page": 1
+        },
+        {
+          "row_index": 10,
+          "row_label": "Sachanlagen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "438'500.00",
+          "value": "438500.00",
+          "concept": "property_plant_equipment",
+          "page": 1
+        },
+        {
+          "row_index": 11,
+          "row_label": "Total Anlagevermögen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "462'300.00",
+          "value": "462300.00",
+          "concept": "non_current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 11,
+          "row_label": "Total Anlagevermögen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "488'500.00",
+          "value": "488500.00",
+          "concept": "non_current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 12,
+          "row_label": "Total Aktiven",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "1'153'162.55",
+          "value": "1153162.55",
+          "concept": "total_assets",
+          "page": 1
+        },
+        {
+          "row_index": 12,
+          "row_label": "Total Aktiven",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "1'137'851.40",
+          "value": "1137851.40",
+          "concept": "total_assets",
+          "page": 1
+        },
+        {
+          "row_index": 15,
+          "row_label": "Verbindlichkeiten aus Lieferungen und Leistungen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "176'230.40",
+          "value": "176230.40",
+          "concept": "trade_payables",
+          "page": 1
+        },
+        {
+          "row_index": 15,
+          "row_label": "Verbindlichkeiten aus Lieferungen und Leistungen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "169'815.30",
+          "value": "169815.30",
+          "concept": "trade_payables",
+          "page": 1
+        },
+        {
+          "row_index": 16,
+          "row_label": "Bankverbindlichkeiten",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "120'000.00",
+          "value": "120000.00",
+          "concept": "current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 16,
+          "row_label": "Bankverbindlichkeiten",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "140'000.00",
+          "value": "140000.00",
+          "concept": "current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 17,
+          "row_label": "Übrige kurzfristige Verbindlichkeiten",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "19'870.65",
+          "value": "19870.65",
+          "concept": "other_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 17,
+          "row_label": "Übrige kurzfristige Verbindlichkeiten",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "25'124.80",
+          "value": "25124.80",
+          "concept": "other_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 18,
+          "row_label": "Passive Rechnungsabgrenzungen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "28'450.00",
+          "value": "28450.00",
+          "concept": "accrued_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 18,
+          "row_label": "Passive Rechnungsabgrenzungen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "27'750.00",
+          "value": "27750.00",
+          "concept": "accrued_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 19,
+          "row_label": "Total kurzfristiges Fremdkapital",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "344'551.05",
+          "value": "344551.05",
+          "concept": "current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 19,
+          "row_label": "Total kurzfristiges Fremdkapital",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "362'690.10",
+          "value": "362690.10",
+          "concept": "current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 21,
+          "row_label": "Langfristige verzinsliche Verbindlichkeiten",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "300'000.00",
+          "value": "300000.00",
+          "concept": "non_current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 21,
+          "row_label": "Langfristige verzinsliche Verbindlichkeiten",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "350'000.00",
+          "value": "350000.00",
+          "concept": "non_current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 22,
+          "row_label": "Rückstellungen",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "35'000.00",
+          "value": "35000.00",
+          "concept": "provisions",
+          "page": 1
+        },
+        {
+          "row_index": 22,
+          "row_label": "Rückstellungen",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "30'000.00",
+          "value": "30000.00",
+          "concept": "provisions",
+          "page": 1
+        },
+        {
+          "row_index": 23,
+          "row_label": "Total langfristiges Fremdkapital",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "335'000.00",
+          "value": "335000.00",
+          "concept": "non_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 23,
+          "row_label": "Total langfristiges Fremdkapital",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "380'000.00",
+          "value": "380000.00",
+          "concept": "non_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 24,
+          "row_label": "Total Fremdkapital",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "679'551.05",
+          "value": "679551.05",
+          "concept": "liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 24,
+          "row_label": "Total Fremdkapital",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "742'690.10",
+          "value": "742690.10",
+          "concept": "liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 26,
+          "row_label": "Aktienkapital",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "200'000.00",
+          "value": "200000.00",
+          "concept": "share_capital",
+          "page": 1
+        },
+        {
+          "row_index": 26,
+          "row_label": "Aktienkapital",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "200'000.00",
+          "value": "200000.00",
+          "concept": "share_capital",
+          "page": 1
+        },
+        {
+          "row_index": 27,
+          "row_label": "Gesetzliche Gewinnreserve",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "36'000.00",
+          "value": "36000.00",
+          "concept": "legal_retained_earnings",
+          "page": 1
+        },
+        {
+          "row_index": 27,
+          "row_label": "Gesetzliche Gewinnreserve",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "32'000.00",
+          "value": "32000.00",
+          "concept": "legal_retained_earnings",
+          "page": 1
+        },
+        {
+          "row_index": 28,
+          "row_label": "Gewinnvortrag",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "139'161.30",
+          "value": "139161.30",
+          "concept": "profit_loss_carried_forward",
+          "page": 1
+        },
+        {
+          "row_index": 28,
+          "row_label": "Gewinnvortrag",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "75'240.65",
+          "value": "75240.65",
+          "concept": "profit_loss_carried_forward",
+          "page": 1
+        },
+        {
+          "row_index": 29,
+          "row_label": "Jahresgewinn",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "98'450.20",
+          "value": "98450.20",
+          "concept": "profit_loss_for_the_year",
+          "page": 1
+        },
+        {
+          "row_index": 29,
+          "row_label": "Jahresgewinn",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "87'920.65",
+          "value": "87920.65",
+          "concept": "profit_loss_for_the_year",
+          "page": 1
+        },
+        {
+          "row_index": 30,
+          "row_label": "Total Eigenkapital",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "473'611.50",
+          "value": "473611.50",
+          "concept": "equity",
+          "page": 1
+        },
+        {
+          "row_index": 30,
+          "row_label": "Total Eigenkapital",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "395'161.30",
+          "value": "395161.30",
+          "concept": "equity",
+          "page": 1
+        },
+        {
+          "row_index": 31,
+          "row_label": "Total Passiven",
+          "col_label": "31.12.2023",
+          "period_end": "2023-12-31",
+          "printed": "1'153'162.55",
+          "value": "1153162.55",
+          "concept": "total_liabilities_and_equity",
+          "page": 1
+        },
+        {
+          "row_index": 31,
+          "row_label": "Total Passiven",
+          "col_label": "31.12.2022",
+          "period_end": "2022-12-31",
+          "printed": "1'137'851.40",
+          "value": "1137851.40",
+          "concept": "total_liabilities_and_equity",
+          "page": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+# A page from a group annual report: consolidated, "in CHF 1'000", one table
+# that runs onto page 2 on its own (no forced break). Running page header and
+# "Seite x von y" footer, no letterhead. The column headings repeat on page 2,
+# as reporting software prints them. An "Anhang" column holds note numbers,
+# which are never facts. Larger type and more row spacing, as in annual reports.
+# Not in concepts.yaml: "Beteiligungen an assoziierten Gesellschaften",
+# "Kurzfristige Finanzverbindlichkeiten", "Langfristige Finanzverbindlichkeiten",
+# "Kapitalreserven", "Gewinnreserven" (a group's accumulated profits; the
+# closest item of Art. 959a CO is voluntary retained earnings).
+
+doc_type: balance_sheet
+language: de
+company: Beispiel Holding AG
+report_date: 2024-12-31
+scope: consolidated
+
+page_header: Beispiel Holding AG | Geschäftsbericht 2024
+page_footer: Seite {page} von {pages}
+css: |
+  body { font-size: 10pt; }
+  th, td { padding: 1.6mm 1.5mm; }
+  tr.heading td { padding-top: 4mm; }
+title: Konzernbilanz per 31. Dezember 2024
+tables:
+  - table_type: balance_sheet
+    caption: in CHF 1'000
+    currency: CHF
+    scale: 1000
+    decimals: 0
+    note_column: Anhang
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Aktiven
+      - label: Umlaufvermögen
+      - label: Flüssige Mittel
+        note: "3"
+        concept: cash_and_listed_securities
+        values: ["28415", "31207"]
+      - label: Forderungen aus Lieferungen und Leistungen
+        note: "4"
+        concept: trade_receivables
+        values: ["46382", "43915"]
+      - label: Übrige kurzfristige Forderungen
+        concept: other_current_receivables
+        values: ["5124", "4683"]
+      - label: Vorräte
+        note: "5"
+        concept: inventories
+        values: ["52760", "49338"]
+      - label: Aktive Rechnungsabgrenzungen
+        concept: prepaid_expenses
+        values: ["2217", "1954"]
+      - label: Total Umlaufvermögen
+        concept: current_assets
+        values: ["134898", "131097"]
+        total: true
+      - label: Anlagevermögen
+      - label: Sachanlagen
+        note: "6"
+        concept: property_plant_equipment
+        values: ["88640", "85112"]
+      - label: Immaterielle Anlagen
+        note: "7"
+        concept: intangible_assets
+        values: ["12305", "13870"]
+      - label: Beteiligungen an assoziierten Gesellschaften
+        note: "8"
+        concept: participations
+        values: ["7450", "7120"]
+      - label: Finanzanlagen
+        concept: financial_assets
+        values: ["3915", "4260"]
+      - label: Total Anlagevermögen
+        concept: non_current_assets
+        values: ["112310", "110362"]
+        total: true
+      - label: Total Aktiven
+        concept: total_assets
+        values: ["247208", "241459"]
+        total: true
+      - label: Passiven
+      - label: Kurzfristiges Fremdkapital
+      - label: Verbindlichkeiten aus Lieferungen und Leistungen
+        concept: trade_payables
+        values: ["27864", "25731"]
+      - label: Kurzfristige Finanzverbindlichkeiten
+        note: "9"
+        concept: current_interest_bearing_liabilities
+        values: ["15000", "18500"]
+      - label: Übrige kurzfristige Verbindlichkeiten
+        concept: other_current_liabilities
+        values: ["6318", "5947"]
+      - label: Passive Rechnungsabgrenzungen
+        concept: accrued_expenses
+        values: ["9742", "9105"]
+      - label: Total kurzfristiges Fremdkapital
+        concept: current_liabilities
+        values: ["58924", "59283"]
+        total: true
+      - label: Langfristiges Fremdkapital
+      - label: Langfristige Finanzverbindlichkeiten
+        note: "9"
+        concept: non_current_interest_bearing_liabilities
+        values: ["45000", "50000"]
+      - label: Übrige langfristige Verbindlichkeiten
+        concept: other_non_current_liabilities
+        values: ["2130", "2410"]
+      - label: Rückstellungen
+        note: "10"
+        concept: provisions
+        values: ["8675", "8240"]
+      - label: Total langfristiges Fremdkapital
+        concept: non_current_liabilities
+        values: ["55805", "60650"]
+        total: true
+      - label: Total Fremdkapital
+        concept: liabilities
+        values: ["114729", "119933"]
+        total: true
+      - label: Eigenkapital
+      - label: Aktienkapital
+        note: "11"
+        concept: share_capital
+        values: ["12000", "12000"]
+      - label: Kapitalreserven
+        concept: legal_capital_reserves
+        values: ["18500", "18500"]
+      - label: Eigene Aktien
+        concept: treasury_shares
+        values: ["-1245", "-980"]
+      - label: Gewinnreserven
+        concept: voluntary_retained_earnings
+        values: ["103224", "92006"]
+      - label: Total Eigenkapital
+        concept: equity
+        values: ["132479", "121526"]
+        total: true
+      - label: Total Passiven
+        concept: total_liabilities_and_equity
+        values: ["247208", "241459"]
+        total: true
+text: [Der Anhang ist integrierender Bestandteil der Konzernrechnung.]

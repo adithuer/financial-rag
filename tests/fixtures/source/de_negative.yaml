@@ -1,0 +1,118 @@
+# A loss year, in thousands: "TCHF", negative numbers in parentheses (1'234)
+# for the loss carried forward, the loss for the year and own shares.
+# "Bankverbindlichkeiten" again (third fixture with this unlisted label).
+# The 2023 loss carried forward plus the 2023 loss is the 2024 loss carried forward.
+
+doc_type: balance_sheet
+language: de
+company: Rigiblick Präzision AG
+report_date: 2024-12-31
+scope: single_entity
+number_format: {negative: "()"}
+
+letterhead: [Rigiblick Präzision AG, Seestrasse 45, 6353 Weggis]
+title: Bilanz per 31. Dezember 2024
+tables:
+  - table_type: balance_sheet
+    caption: TCHF
+    currency: CHF
+    scale: 1000
+    decimals: 0
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Aktiven
+      - label: Umlaufvermögen
+      - label: Flüssige Mittel
+        concept: cash_and_listed_securities
+        values: ["412", "655"]
+      - label: Forderungen aus Lieferungen und Leistungen
+        concept: trade_receivables
+        values: ["1186", "1342"]
+      - label: Übrige kurzfristige Forderungen
+        concept: other_current_receivables
+        values: ["94", "118"]
+      - label: Vorräte
+        concept: inventories
+        values: ["1538", "1471"]
+      - label: Aktive Rechnungsabgrenzungen
+        concept: prepaid_expenses
+        values: ["61", "57"]
+      - label: Total Umlaufvermögen
+        concept: current_assets
+        values: ["3291", "3643"]
+        total: true
+      - label: Anlagevermögen
+      - label: Sachanlagen
+        concept: property_plant_equipment
+        values: ["2745", "2960"]
+      - label: Immaterielle Werte
+        concept: intangible_assets
+        values: ["180", "240"]
+      - label: Total Anlagevermögen
+        concept: non_current_assets
+        values: ["2925", "3200"]
+        total: true
+      - label: Total Aktiven
+        concept: total_assets
+        values: ["6216", "6843"]
+        total: true
+      - label: Passiven
+      - label: Kurzfristiges Fremdkapital
+      - label: Verbindlichkeiten aus Lieferungen und Leistungen
+        concept: trade_payables
+        values: ["1204", "1098"]
+      - label: Bankverbindlichkeiten
+        concept: current_interest_bearing_liabilities
+        values: ["1350", "1100"]
+      - label: Übrige kurzfristige Verbindlichkeiten
+        concept: other_current_liabilities
+        values: ["187", "164"]
+      - label: Passive Rechnungsabgrenzungen
+        concept: accrued_expenses
+        values: ["243", "221"]
+      - label: Total kurzfristiges Fremdkapital
+        concept: current_liabilities
+        values: ["2984", "2583"]
+        total: true
+      - label: Langfristiges Fremdkapital
+      - label: Langfristige verzinsliche Verbindlichkeiten
+        concept: non_current_interest_bearing_liabilities
+        values: ["1800", "2000"]
+      - label: Rückstellungen
+        concept: provisions
+        values: ["310", "290"]
+      - label: Total langfristiges Fremdkapital
+        concept: non_current_liabilities
+        values: ["2110", "2290"]
+        total: true
+      - label: Total Fremdkapital
+        concept: liabilities
+        values: ["5094", "4873"]
+        total: true
+      - label: Eigenkapital
+      - label: Aktienkapital
+        concept: share_capital
+        values: ["2000", "2000"]
+      - label: Gesetzliche Kapitalreserve
+        concept: legal_capital_reserves
+        values: ["400", "400"]
+      - label: Eigene Aktien
+        concept: treasury_shares
+        values: ["-50", "-50"]
+      - label: Verlustvortrag
+        concept: profit_loss_carried_forward
+        values: ["-380", "-125"]
+      - label: Jahresverlust
+        concept: profit_loss_for_the_year
+        values: ["-848", "-255"]
+      - label: Total Eigenkapital
+        concept: equity
+        values: ["1122", "1970"]
+        total: true
+      - label: Total Passiven
+        concept: total_liabilities_and_equity
+        values: ["6216", "6843"]
+        total: true
+text: [Der Anhang ist integrierender Bestandteil der Jahresrechnung.]

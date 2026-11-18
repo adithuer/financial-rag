@@ -1,0 +1,117 @@
+# English labels, consolidated, "in CHF thousands". The columns say only
+# "2024" and "2023", so each period comes from the report date. Typographic
+# apostrophe as thousands separator (1’234), minus sign (U+2212) for negatives.
+# Total current assets 2024 is printed 1 higher than its lines (rounding).
+# Not in concepts.yaml: "Current financial liabilities", "Non-current
+# financial liabilities", "Capital reserves", "Retained earnings" (a group's
+# accumulated profits; the closest item of Art. 959a CO is voluntary retained
+# earnings).
+
+doc_type: balance_sheet
+language: en
+company: Alpine Example Holding AG
+report_date: 2024-12-31
+scope: consolidated
+number_format: {thousands: "’", negative: "−"}
+
+letterhead: [Alpine Example Holding AG, Bahnhofplatz 3, 6300 Zug]
+title: Consolidated balance sheet as at 31 December 2024
+tables:
+  - table_type: balance_sheet
+    caption: in CHF thousands
+    currency: CHF
+    scale: 1000
+    decimals: 0
+    columns:
+      - {label: "2024", period_end: 2024-12-31}
+      - {label: "2023", period_end: 2023-12-31}
+    rows:
+      - label: Assets
+      - label: Cash and cash equivalents
+        concept: cash_and_listed_securities
+        values: ["48215", "52904"]
+      - label: Trade receivables
+        concept: trade_receivables
+        values: ["63487", "59112"]
+      - label: Other current receivables
+        concept: other_current_receivables
+        values: ["7904", "8216"]
+      - label: Inventories
+        concept: inventories
+        values: ["81356", "77840"]
+      - label: Prepaid expenses and accrued income
+        concept: prepaid_expenses
+        values: ["3118", "2975"]
+      - label: Total current assets
+        concept: current_assets
+        values: ["204081", "201047"]
+        total: true
+      - label: Property, plant and equipment
+        concept: property_plant_equipment
+        values: ["142650", "138215"]
+      - label: Intangible assets
+        concept: intangible_assets
+        values: ["18430", "20115"]
+      - label: Financial assets
+        concept: financial_assets
+        values: ["6820", "6540"]
+      - label: Total non-current assets
+        concept: non_current_assets
+        values: ["167900", "164870"]
+        total: true
+      - label: Total assets
+        concept: total_assets
+        values: ["371981", "365917"]
+        total: true
+      - label: Liabilities and equity
+      - label: Trade payables
+        concept: trade_payables
+        values: ["41228", "38906"]
+      - label: Current financial liabilities
+        concept: current_interest_bearing_liabilities
+        values: ["25000", "30000"]
+      - label: Other current liabilities
+        concept: other_current_liabilities
+        values: ["12615", "11874"]
+      - label: Accrued expenses and deferred income
+        concept: accrued_expenses
+        values: ["16342", "15208"]
+      - label: Total current liabilities
+        concept: current_liabilities
+        values: ["95185", "95988"]
+        total: true
+      - label: Non-current financial liabilities
+        concept: non_current_interest_bearing_liabilities
+        values: ["80000", "90000"]
+      - label: Provisions
+        concept: provisions
+        values: ["14260", "13515"]
+      - label: Total non-current liabilities
+        concept: non_current_liabilities
+        values: ["94260", "103515"]
+        total: true
+      - label: Total liabilities
+        concept: liabilities
+        values: ["189445", "199503"]
+        total: true
+      - label: Share capital
+        concept: share_capital
+        values: ["20000", "20000"]
+      - label: Capital reserves
+        concept: legal_capital_reserves
+        values: ["35400", "35400"]
+      - label: Treasury shares
+        concept: treasury_shares
+        values: ["-2315", "-1870"]
+      - label: Retained earnings
+        concept: voluntary_retained_earnings
+        values: ["129451", "112884"]
+      - label: Total equity
+        concept: equity
+        values: ["182536", "166414"]
+        total: true
+      - label: Total liabilities and equity
+        concept: total_liabilities_and_equity
+        values: ["371981", "365917"]
+        total: true
+text: [The notes are an integral part of the consolidated financial statements.]

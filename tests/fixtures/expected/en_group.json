@@ -1,0 +1,665 @@
+{
+  "pdf": "en_group.pdf",
+  "doc_type": "balance_sheet",
+  "language": "en",
+  "company": "Alpine Example Holding AG",
+  "report_date": "2024-12-31",
+  "scope": "consolidated",
+  "failed_checks": [],
+  "tables": [
+    {
+      "table_type": "balance_sheet",
+      "caption": "in CHF thousands",
+      "currency": "CHF",
+      "scale": 1000,
+      "page_from": 1,
+      "page_to": 1,
+      "columns": [
+        {
+          "label": "2024",
+          "period_end": "2024-12-31"
+        },
+        {
+          "label": "2023",
+          "period_end": "2023-12-31"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Assets",
+          "total": false
+        },
+        {
+          "label": "Cash and cash equivalents",
+          "total": false
+        },
+        {
+          "label": "Trade receivables",
+          "total": false
+        },
+        {
+          "label": "Other current receivables",
+          "total": false
+        },
+        {
+          "label": "Inventories",
+          "total": false
+        },
+        {
+          "label": "Prepaid expenses and accrued income",
+          "total": false
+        },
+        {
+          "label": "Total current assets",
+          "total": true
+        },
+        {
+          "label": "Property, plant and equipment",
+          "total": false
+        },
+        {
+          "label": "Intangible assets",
+          "total": false
+        },
+        {
+          "label": "Financial assets",
+          "total": false
+        },
+        {
+          "label": "Total non-current assets",
+          "total": true
+        },
+        {
+          "label": "Total assets",
+          "total": true
+        },
+        {
+          "label": "Liabilities and equity",
+          "total": false
+        },
+        {
+          "label": "Trade payables",
+          "total": false
+        },
+        {
+          "label": "Current financial liabilities",
+          "total": false
+        },
+        {
+          "label": "Other current liabilities",
+          "total": false
+        },
+        {
+          "label": "Accrued expenses and deferred income",
+          "total": false
+        },
+        {
+          "label": "Total current liabilities",
+          "total": true
+        },
+        {
+          "label": "Non-current financial liabilities",
+          "total": false
+        },
+        {
+          "label": "Provisions",
+          "total": false
+        },
+        {
+          "label": "Total non-current liabilities",
+          "total": true
+        },
+        {
+          "label": "Total liabilities",
+          "total": true
+        },
+        {
+          "label": "Share capital",
+          "total": false
+        },
+        {
+          "label": "Capital reserves",
+          "total": false
+        },
+        {
+          "label": "Treasury shares",
+          "total": false
+        },
+        {
+          "label": "Retained earnings",
+          "total": false
+        },
+        {
+          "label": "Total equity",
+          "total": true
+        },
+        {
+          "label": "Total liabilities and equity",
+          "total": true
+        }
+      ],
+      "facts": [
+        {
+          "row_index": 1,
+          "row_label": "Cash and cash equivalents",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "48’215",
+          "value": "48215000",
+          "concept": "cash_and_listed_securities",
+          "page": 1
+        },
+        {
+          "row_index": 1,
+          "row_label": "Cash and cash equivalents",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "52’904",
+          "value": "52904000",
+          "concept": "cash_and_listed_securities",
+          "page": 1
+        },
+        {
+          "row_index": 2,
+          "row_label": "Trade receivables",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "63’487",
+          "value": "63487000",
+          "concept": "trade_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 2,
+          "row_label": "Trade receivables",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "59’112",
+          "value": "59112000",
+          "concept": "trade_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 3,
+          "row_label": "Other current receivables",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "7’904",
+          "value": "7904000",
+          "concept": "other_current_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 3,
+          "row_label": "Other current receivables",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "8’216",
+          "value": "8216000",
+          "concept": "other_current_receivables",
+          "page": 1
+        },
+        {
+          "row_index": 4,
+          "row_label": "Inventories",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "81’356",
+          "value": "81356000",
+          "concept": "inventories",
+          "page": 1
+        },
+        {
+          "row_index": 4,
+          "row_label": "Inventories",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "77’840",
+          "value": "77840000",
+          "concept": "inventories",
+          "page": 1
+        },
+        {
+          "row_index": 5,
+          "row_label": "Prepaid expenses and accrued income",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "3’118",
+          "value": "3118000",
+          "concept": "prepaid_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 5,
+          "row_label": "Prepaid expenses and accrued income",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "2’975",
+          "value": "2975000",
+          "concept": "prepaid_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 6,
+          "row_label": "Total current assets",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "204’081",
+          "value": "204081000",
+          "concept": "current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 6,
+          "row_label": "Total current assets",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "201’047",
+          "value": "201047000",
+          "concept": "current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 7,
+          "row_label": "Property, plant and equipment",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "142’650",
+          "value": "142650000",
+          "concept": "property_plant_equipment",
+          "page": 1
+        },
+        {
+          "row_index": 7,
+          "row_label": "Property, plant and equipment",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "138’215",
+          "value": "138215000",
+          "concept": "property_plant_equipment",
+          "page": 1
+        },
+        {
+          "row_index": 8,
+          "row_label": "Intangible assets",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "18’430",
+          "value": "18430000",
+          "concept": "intangible_assets",
+          "page": 1
+        },
+        {
+          "row_index": 8,
+          "row_label": "Intangible assets",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "20’115",
+          "value": "20115000",
+          "concept": "intangible_assets",
+          "page": 1
+        },
+        {
+          "row_index": 9,
+          "row_label": "Financial assets",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "6’820",
+          "value": "6820000",
+          "concept": "financial_assets",
+          "page": 1
+        },
+        {
+          "row_index": 9,
+          "row_label": "Financial assets",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "6’540",
+          "value": "6540000",
+          "concept": "financial_assets",
+          "page": 1
+        },
+        {
+          "row_index": 10,
+          "row_label": "Total non-current assets",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "167’900",
+          "value": "167900000",
+          "concept": "non_current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 10,
+          "row_label": "Total non-current assets",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "164’870",
+          "value": "164870000",
+          "concept": "non_current_assets",
+          "page": 1
+        },
+        {
+          "row_index": 11,
+          "row_label": "Total assets",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "371’981",
+          "value": "371981000",
+          "concept": "total_assets",
+          "page": 1
+        },
+        {
+          "row_index": 11,
+          "row_label": "Total assets",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "365’917",
+          "value": "365917000",
+          "concept": "total_assets",
+          "page": 1
+        },
+        {
+          "row_index": 13,
+          "row_label": "Trade payables",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "41’228",
+          "value": "41228000",
+          "concept": "trade_payables",
+          "page": 1
+        },
+        {
+          "row_index": 13,
+          "row_label": "Trade payables",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "38’906",
+          "value": "38906000",
+          "concept": "trade_payables",
+          "page": 1
+        },
+        {
+          "row_index": 14,
+          "row_label": "Current financial liabilities",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "25’000",
+          "value": "25000000",
+          "concept": "current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 14,
+          "row_label": "Current financial liabilities",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "30’000",
+          "value": "30000000",
+          "concept": "current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 15,
+          "row_label": "Other current liabilities",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "12’615",
+          "value": "12615000",
+          "concept": "other_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 15,
+          "row_label": "Other current liabilities",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "11’874",
+          "value": "11874000",
+          "concept": "other_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 16,
+          "row_label": "Accrued expenses and deferred income",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "16’342",
+          "value": "16342000",
+          "concept": "accrued_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 16,
+          "row_label": "Accrued expenses and deferred income",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "15’208",
+          "value": "15208000",
+          "concept": "accrued_expenses",
+          "page": 1
+        },
+        {
+          "row_index": 17,
+          "row_label": "Total current liabilities",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "95’185",
+          "value": "95185000",
+          "concept": "current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 17,
+          "row_label": "Total current liabilities",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "95’988",
+          "value": "95988000",
+          "concept": "current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 18,
+          "row_label": "Non-current financial liabilities",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "80’000",
+          "value": "80000000",
+          "concept": "non_current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 18,
+          "row_label": "Non-current financial liabilities",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "90’000",
+          "value": "90000000",
+          "concept": "non_current_interest_bearing_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 19,
+          "row_label": "Provisions",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "14’260",
+          "value": "14260000",
+          "concept": "provisions",
+          "page": 1
+        },
+        {
+          "row_index": 19,
+          "row_label": "Provisions",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "13’515",
+          "value": "13515000",
+          "concept": "provisions",
+          "page": 1
+        },
+        {
+          "row_index": 20,
+          "row_label": "Total non-current liabilities",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "94’260",
+          "value": "94260000",
+          "concept": "non_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 20,
+          "row_label": "Total non-current liabilities",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "103’515",
+          "value": "103515000",
+          "concept": "non_current_liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 21,
+          "row_label": "Total liabilities",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "189’445",
+          "value": "189445000",
+          "concept": "liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 21,
+          "row_label": "Total liabilities",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "199’503",
+          "value": "199503000",
+          "concept": "liabilities",
+          "page": 1
+        },
+        {
+          "row_index": 22,
+          "row_label": "Share capital",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "20’000",
+          "value": "20000000",
+          "concept": "share_capital",
+          "page": 1
+        },
+        {
+          "row_index": 22,
+          "row_label": "Share capital",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "20’000",
+          "value": "20000000",
+          "concept": "share_capital",
+          "page": 1
+        },
+        {
+          "row_index": 23,
+          "row_label": "Capital reserves",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "35’400",
+          "value": "35400000",
+          "concept": "legal_capital_reserves",
+          "page": 1
+        },
+        {
+          "row_index": 23,
+          "row_label": "Capital reserves",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "35’400",
+          "value": "35400000",
+          "concept": "legal_capital_reserves",
+          "page": 1
+        },
+        {
+          "row_index": 24,
+          "row_label": "Treasury shares",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "−2’315",
+          "value": "-2315000",
+          "concept": "treasury_shares",
+          "page": 1
+        },
+        {
+          "row_index": 24,
+          "row_label": "Treasury shares",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "−1’870",
+          "value": "-1870000",
+          "concept": "treasury_shares",
+          "page": 1
+        },
+        {
+          "row_index": 25,
+          "row_label": "Retained earnings",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "129’451",
+          "value": "129451000",
+          "concept": "voluntary_retained_earnings",
+          "page": 1
+        },
+        {
+          "row_index": 25,
+          "row_label": "Retained earnings",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "112’884",
+          "value": "112884000",
+          "concept": "voluntary_retained_earnings",
+          "page": 1
+        },
+        {
+          "row_index": 26,
+          "row_label": "Total equity",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "182’536",
+          "value": "182536000",
+          "concept": "equity",
+          "page": 1
+        },
+        {
+          "row_index": 26,
+          "row_label": "Total equity",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "166’414",
+          "value": "166414000",
+          "concept": "equity",
+          "page": 1
+        },
+        {
+          "row_index": 27,
+          "row_label": "Total liabilities and equity",
+          "col_label": "2024",
+          "period_end": "2024-12-31",
+          "printed": "371’981",
+          "value": "371981000",
+          "concept": "total_liabilities_and_equity",
+          "page": 1
+        },
+        {
+          "row_index": 27,
+          "row_label": "Total liabilities and equity",
+          "col_label": "2023",
+          "period_end": "2023-12-31",
+          "printed": "365’917",
+          "value": "365917000",
+          "concept": "total_liabilities_and_equity",
+          "page": 1
+        }
+      ]
+    }
+  ]
+}

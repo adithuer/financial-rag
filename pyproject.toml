@@ -54,6 +54,9 @@ dev = [
     "testcontainers[postgres]>=4.15.0",
     "types-pyyaml>=6.0.12.20261113",
 ]
+fixtures = [
+    "weasyprint>=70.0",
+]
 
 [tool.pyright]
 venvPath = "."

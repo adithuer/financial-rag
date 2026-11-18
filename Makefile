@@ -1,4 +1,4 @@
-.PHONY: install fmt lint typecheck test test-integration check up down db-shell models
+.PHONY: install fmt lint typecheck test test-integration check up down db-shell models fixtures
 
 # GPU=1 adds compose.gpu.yaml, for example: GPU=1 make up
 COMPOSE := docker compose$(if $(GPU), -f compose.yaml -f compose.gpu.yaml)
@@ -25,6 +25,10 @@ test-integration:
 	uv run pytest -m integration
 
 check: lint typecheck test
+
+# Render the test PDFs from tests/fixtures/source/; WeasyPrint is in its own group.
+fixtures:
+	uv run --group fixtures python scripts/make_fixtures.py
 
 up:
 	$(COMPOSE) up -d --wait

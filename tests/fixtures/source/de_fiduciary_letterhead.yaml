@@ -1,0 +1,112 @@
+# Prepared by an accounting firm: its letterhead (a GmbH) is at the top, the
+# client (an AG) and the preparation date follow. Two names with a legal form
+# and two dates, so step 12 must not guess the company; the true one is the
+# client. Small-company lines not in concepts.yaml: "Kontokorrent Aktionär",
+# "Bankdarlehen", "Darlehen Aktionär" (interest-free, so not interest-bearing).
+# The 2023 profit plus profit carried forward, less 700 to the legal reserve,
+# is the 2024 profit carried forward.
+
+doc_type: balance_sheet
+language: de
+company: Bäckerei Sonnenkorn AG
+report_date: 2024-12-31
+scope: single_entity
+
+letterhead: [Treuhand Keller GmbH, Bahnhofstrasse 21, 8600 Dübendorf]
+intro:
+  - Bäckerei Sonnenkorn AG, Hauptstrasse 7, 8602 Wangen
+  - Dübendorf, 14. März 2025
+title: Bilanz per 31. Dezember 2024
+tables:
+  - table_type: balance_sheet
+    caption: in CHF
+    currency: CHF
+    scale: 1
+    decimals: 2
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Aktiven
+      - label: Umlaufvermögen
+      - label: Flüssige Mittel
+        concept: cash_and_listed_securities
+        values: ["41418.90", "29754.35"]
+      - label: Forderungen aus Lieferungen und Leistungen
+        concept: trade_receivables
+        values: ["18237.40", "21506.80"]
+      - label: Vorräte
+        concept: inventories
+        values: ["12850.00", "11920.00"]
+      - label: Aktive Rechnungsabgrenzungen
+        concept: prepaid_expenses
+        values: ["1640.00", "1285.50"]
+      - label: Total Umlaufvermögen
+        concept: current_assets
+        values: ["74146.30", "64466.65"]
+        total: true
+      - label: Anlagevermögen
+      - label: Sachanlagen
+        concept: property_plant_equipment
+        values: ["142300.00", "156800.00"]
+      - label: Total Anlagevermögen
+        concept: non_current_assets
+        values: ["142300.00", "156800.00"]
+        total: true
+      - label: Total Aktiven
+        concept: total_assets
+        values: ["216446.30", "221266.65"]
+        total: true
+      - label: Passiven
+      - label: Kurzfristiges Fremdkapital
+      - label: Verbindlichkeiten aus Lieferungen und Leistungen
+        concept: trade_payables
+        values: ["22916.55", "19873.20"]
+      - label: Kontokorrent Aktionär
+        concept: other_current_liabilities
+        values: ["8500.00", "12000.00"]
+      - label: Passive Rechnungsabgrenzungen
+        concept: accrued_expenses
+        values: ["6210.00", "5480.00"]
+      - label: Total kurzfristiges Fremdkapital
+        concept: current_liabilities
+        values: ["37626.55", "37353.20"]
+        total: true
+      - label: Langfristiges Fremdkapital
+      - label: Bankdarlehen
+        concept: non_current_interest_bearing_liabilities
+        values: ["80000.00", "90000.00"]
+      - label: Darlehen Aktionär
+        concept: other_non_current_liabilities
+        values: ["30000.00", "30000.00"]
+      - label: Total langfristiges Fremdkapital
+        concept: non_current_liabilities
+        values: ["110000.00", "120000.00"]
+        total: true
+      - label: Total Fremdkapital
+        concept: liabilities
+        values: ["147626.55", "157353.20"]
+        total: true
+      - label: Eigenkapital
+      - label: Aktienkapital
+        concept: share_capital
+        values: ["50000.00", "50000.00"]
+      - label: Gesetzliche Gewinnreserve
+        concept: legal_retained_earnings
+        values: ["4500.00", "3800.00"]
+      - label: Gewinnvortrag
+        concept: profit_loss_carried_forward
+        values: ["9413.45", "3133.05"]
+      - label: Jahresgewinn
+        concept: profit_loss_for_the_year
+        values: ["4906.30", "6980.40"]
+      - label: Total Eigenkapital
+        concept: equity
+        values: ["68819.75", "63913.45"]
+        total: true
+      - label: Total Passiven
+        concept: total_liabilities_and_equity
+        values: ["216446.30", "221266.65"]
+        total: true
+text:
+  - Die Gesellschaft hat auf eine eingeschränkte Revision verzichtet (Opting-out nach Art. 727a Abs. 2 OR).

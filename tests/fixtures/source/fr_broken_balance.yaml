@@ -1,0 +1,107 @@
+# Deliberately broken: in 2024 the profit for the year is an old draft figure
+# (28 082,25 instead of 31 202,25), and the totals were added up from the
+# printed lines. Every subtotal is right, but total liabilities and equity is
+# 3 120,00 below total assets: only the balance check fails. 2023 balances.
+# "en CHF" with centimes, written 1 234,50 (no-break space, decimal comma),
+# straight apostrophes as accounting software prints them.
+# Not in concepts.yaml: "Compte courant associé".
+
+doc_type: balance_sheet
+language: fr
+company: Atelier Bois Modèle Sàrl
+report_date: 2024-12-31
+scope: single_entity
+failed_checks: [balance]
+number_format: {thousands: " ", decimal: ","}
+
+letterhead: [Atelier Bois Modèle Sàrl, Chemin des Scies 4, 1400 Yverdon-les-Bains]
+title: Bilan au 31 décembre 2024
+tables:
+  - table_type: balance_sheet
+    caption: en CHF
+    currency: CHF
+    scale: 1
+    decimals: 2
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Actif
+      - label: Actif circulant
+      - label: Trésorerie
+        concept: cash_and_listed_securities
+        values: ["48312.65", "39870.20"]
+      - label: Créances clients
+        concept: trade_receivables
+        values: ["96540.30", "88215.75"]
+      - label: Stocks
+        concept: inventories
+        values: ["31280.00", "27940.00"]
+      - label: Actifs de régularisation
+        concept: prepaid_expenses
+        values: ["2415.50", "1980.00"]
+      - label: Total actif circulant
+        concept: current_assets
+        values: ["178548.45", "158005.95"]
+        total: true
+      - label: Actif immobilisé
+      - label: Immobilisations corporelles
+        concept: property_plant_equipment
+        values: ["74600.00", "82350.00"]
+      - label: Total actif immobilisé
+        concept: non_current_assets
+        values: ["74600.00", "82350.00"]
+        total: true
+      - label: Total de l'actif
+        concept: total_assets
+        values: ["253148.45", "240355.95"]
+        total: true
+      - label: Passif
+      - label: Capitaux étrangers à court terme
+      - label: Dettes fournisseurs
+        concept: trade_payables
+        values: ["41725.80", "38460.15"]
+      - label: Compte courant associé
+        concept: other_current_liabilities
+        values: ["12000.00", "15000.00"]
+      - label: Passifs de régularisation
+        concept: accrued_expenses
+        values: ["8940.00", "7615.40"]
+      - label: Total capitaux étrangers à court terme
+        concept: current_liabilities
+        values: ["62665.80", "61075.55"]
+        total: true
+      - label: Capitaux étrangers à long terme
+      - label: Dettes à long terme portant intérêt
+        concept: non_current_interest_bearing_liabilities
+        values: ["60000.00", "70000.00"]
+      - label: Total capitaux étrangers à long terme
+        concept: non_current_liabilities
+        values: ["60000.00", "70000.00"]
+        total: true
+      - label: Total capitaux étrangers
+        concept: liabilities
+        values: ["122665.80", "131075.55"]
+        total: true
+      - label: Capitaux propres
+      - label: Capital social
+        concept: share_capital
+        values: ["20000.00", "20000.00"]
+      - label: Réserve légale issue du bénéfice
+        concept: legal_retained_earnings
+        values: ["10000.00", "10000.00"]
+      - label: Bénéfice reporté
+        concept: profit_loss_carried_forward
+        values: ["69280.40", "57639.55"]
+      - label: Bénéfice de l'exercice
+        concept: profit_loss_for_the_year
+        values: ["28082.25", "21640.85"]
+      - label: Total capitaux propres
+        concept: equity
+        values: ["127362.65", "109280.40"]
+        total: true
+      - label: Total du passif
+        concept: total_liabilities_and_equity
+        values: ["250028.45", "240355.95"]
+        total: true
+text: [Renonciation au contrôle restreint (opting-out) selon l'art. 727a al. 2 CO.]

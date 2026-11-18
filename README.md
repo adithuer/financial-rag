@@ -63,6 +63,16 @@ The tables are defined in `src/financial_rag/db/models.py`, and Alembic migratio
 
 - `uv run financial-rag reference load` – write the concepts and seed their labels into `concept_map` (`--file` for another file). Running it again changes nothing. It never touches mappings set in review, and it stops if a concept in the database is missing from the file.
 
+## Test fixtures
+
+`tests/fixtures/` holds synthetic documents with known correct answers, so tests never need customer data:
+
+- `source/<name>.yaml` – what one fixture shows, with a comment on the case it covers
+- `pdfs/<name>.pdf` – the PDF rendered from it
+- `expected/<name>.json` – what the pipeline should extract from it: document type, header fields, tables and every fact
+
+After changing a source file, run `make fixtures` and commit the source and its outputs together. It renders with WeasyPrint from the `fixtures` dependency group, which `make install` leaves out. WeasyPrint needs the Pango library from the system (see its [installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)), and the PDFs use the DejaVu Sans font. Running it again gives identical files, but another machine with other fonts or library versions can produce different bytes for the same content.
+
 ## Local services
 
 Docker Compose runs the services our code talks to, defined in `compose.yaml`. Our own code runs on the host with `uv run`. Every port is bound to `127.0.0.1` only.

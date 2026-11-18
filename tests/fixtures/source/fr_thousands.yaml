@@ -1,0 +1,135 @@
+# French labels, "en milliers de CHF", thousands separated by a narrow no-break
+# space (1 234). Assets and liabilities are two tables on two pages, each with
+# its own heading: the merge rules must keep them apart. Apostrophes are
+# typographic (’), as Word writes them; concepts.yaml mostly uses '.
+# Not in concepts.yaml: "Créances résultant de livraisons et de prestations",
+# "Dettes résultant d’achats et de prestations de services".
+# The 2023 profit less 1’000 to voluntary reserves and a 1’000 dividend is the
+# 2024 profit carried forward.
+
+doc_type: balance_sheet
+language: fr
+company: Horlogerie Exemple SA
+report_date: 2024-12-31
+scope: single_entity
+number_format: {thousands: " ", decimal: ","}
+
+letterhead: [Horlogerie Exemple SA, Rue du Marché 18, 2300 La Chaux-de-Fonds]
+title: Bilan au 31 décembre 2024
+tables:
+  - table_type: balance_sheet
+    heading: Actif
+    caption: en milliers de CHF
+    currency: CHF
+    scale: 1000
+    decimals: 0
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Actif circulant
+      - label: Liquidités
+        concept: cash_and_listed_securities
+        values: ["3845", "4120"]
+      - label: Créances résultant de livraisons et de prestations
+        concept: trade_receivables
+        values: ["6212", "5874"]
+      - label: Autres créances à court terme
+        concept: other_current_receivables
+        values: ["418", "506"]
+      - label: Stocks
+        concept: inventories
+        values: ["12930", "11785"]
+      - label: Actifs de régularisation
+        concept: prepaid_expenses
+        values: ["287", "241"]
+      - label: Total actif circulant
+        concept: current_assets
+        values: ["23692", "22526"]
+        total: true
+      - label: Actif immobilisé
+      - label: Immobilisations financières
+        concept: financial_assets
+        values: ["1250", "1250"]
+      - label: Immobilisations corporelles
+        concept: property_plant_equipment
+        values: ["9476", "9812"]
+      - label: Immobilisations incorporelles
+        concept: intangible_assets
+        values: ["655", "720"]
+      - label: Total actif immobilisé
+        concept: non_current_assets
+        values: ["11381", "11782"]
+        total: true
+      - label: Total de l’actif
+        concept: total_assets
+        values: ["35073", "34308"]
+        total: true
+  - table_type: balance_sheet
+    heading: Passif
+    new_page: true
+    caption: en milliers de CHF
+    currency: CHF
+    scale: 1000
+    decimals: 0
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Capitaux étrangers à court terme
+      - label: Dettes résultant d’achats et de prestations de services
+        concept: trade_payables
+        values: ["4318", "4065"]
+      - label: Dettes à court terme portant intérêt
+        concept: current_interest_bearing_liabilities
+        values: ["2500", "3000"]
+      - label: Autres dettes à court terme
+        concept: other_current_liabilities
+        values: ["892", "811"]
+      - label: Passifs de régularisation
+        concept: accrued_expenses
+        values: ["1146", "1038"]
+      - label: Total capitaux étrangers à court terme
+        concept: current_liabilities
+        values: ["8856", "8914"]
+        total: true
+      - label: Capitaux étrangers à long terme
+      - label: Dettes à long terme portant intérêt
+        concept: non_current_interest_bearing_liabilities
+        values: ["6000", "7000"]
+      - label: Provisions
+        concept: provisions
+        values: ["1420", "1315"]
+      - label: Total capitaux étrangers à long terme
+        concept: non_current_liabilities
+        values: ["7420", "8315"]
+        total: true
+      - label: Total capitaux étrangers
+        concept: liabilities
+        values: ["16276", "17229"]
+        total: true
+      - label: Capitaux propres
+      - label: Capital-actions
+        concept: share_capital
+        values: ["5000", "5000"]
+      - label: Réserve légale issue du bénéfice
+        concept: legal_retained_earnings
+        values: ["2500", "2500"]
+      - label: Réserves facultatives issues du bénéfice
+        concept: voluntary_retained_earnings
+        values: ["8000", "7000"]
+      - label: Bénéfice reporté
+        concept: profit_loss_carried_forward
+        values: ["579", "431"]
+      - label: Bénéfice de l’exercice
+        concept: profit_loss_for_the_year
+        values: ["2718", "2148"]
+      - label: Total capitaux propres
+        concept: equity
+        values: ["18797", "17079"]
+        total: true
+      - label: Total du passif
+        concept: total_liabilities_and_equity
+        values: ["35073", "34308"]
+        total: true
+text: [L’annexe fait partie intégrante des comptes annuels.]

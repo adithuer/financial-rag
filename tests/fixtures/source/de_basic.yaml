@@ -1,0 +1,113 @@
+# Baseline: German labels, in CHF with Rappen, single entity, two year columns.
+# "Übrige kurzfristige Forderungen" has no prior-year value ("–").
+# "Bankverbindlichkeiten" is a common label that concepts.yaml doesn't list.
+
+doc_type: balance_sheet
+language: de
+company: Muster AG
+report_date: 2024-12-31
+scope: single_entity
+
+letterhead: [Muster AG, Industriestrasse 12, 8952 Schlieren]
+title: Bilanz per 31. Dezember 2024
+tables:
+  - table_type: balance_sheet
+    caption: in CHF
+    currency: CHF
+    scale: 1
+    decimals: 2
+    columns:
+      - {label: "31.12.2024", period_end: 2024-12-31}
+      - {label: "31.12.2023", period_end: 2023-12-31}
+    rows:
+      - label: Aktiven
+      - label: Umlaufvermögen
+      - label: Flüssige Mittel
+        concept: cash_and_listed_securities
+        values: ["184520.35", "152310.80"]
+      - label: Forderungen aus Lieferungen und Leistungen
+        concept: trade_receivables
+        values: ["312480.60", "287115.45"]
+      - label: Übrige kurzfristige Forderungen
+        concept: other_current_receivables
+        values: ["4210.00", null]
+      - label: Vorräte
+        concept: inventories
+        values: ["228905.10", "241560.90"]
+      - label: Aktive Rechnungsabgrenzungen
+        concept: prepaid_expenses
+        values: ["12340.25", "9875.40"]
+      - label: Total Umlaufvermögen
+        concept: current_assets
+        values: ["742456.30", "690862.55"]
+        total: true
+      - label: Anlagevermögen
+      - label: Finanzanlagen
+        concept: financial_assets
+        values: ["50000.00", "50000.00"]
+      - label: Sachanlagen
+        concept: property_plant_equipment
+        values: ["386750.00", "412300.00"]
+      - label: Total Anlagevermögen
+        concept: non_current_assets
+        values: ["436750.00", "462300.00"]
+        total: true
+      - label: Total Aktiven
+        concept: total_assets
+        values: ["1179206.30", "1153162.55"]
+        total: true
+      - label: Passiven
+      - label: Kurzfristiges Fremdkapital
+      - label: Verbindlichkeiten aus Lieferungen und Leistungen
+        concept: trade_payables
+        values: ["198640.75", "176230.40"]
+      - label: Bankverbindlichkeiten
+        concept: current_interest_bearing_liabilities
+        values: ["85000.00", "120000.00"]
+      - label: Übrige kurzfristige Verbindlichkeiten
+        concept: other_current_liabilities
+        values: ["23415.20", "19870.65"]
+      - label: Passive Rechnungsabgrenzungen
+        concept: accrued_expenses
+        values: ["31280.00", "28450.00"]
+      - label: Total kurzfristiges Fremdkapital
+        concept: current_liabilities
+        values: ["338335.95", "344551.05"]
+        total: true
+      - label: Langfristiges Fremdkapital
+      - label: Langfristige verzinsliche Verbindlichkeiten
+        concept: non_current_interest_bearing_liabilities
+        values: ["250000.00", "300000.00"]
+      - label: Rückstellungen
+        concept: provisions
+        values: ["40000.00", "35000.00"]
+      - label: Total langfristiges Fremdkapital
+        concept: non_current_liabilities
+        values: ["290000.00", "335000.00"]
+        total: true
+      - label: Total Fremdkapital
+        concept: liabilities
+        values: ["628335.95", "679551.05"]
+        total: true
+      - label: Eigenkapital
+      - label: Aktienkapital
+        concept: share_capital
+        values: ["200000.00", "200000.00"]
+      - label: Gesetzliche Gewinnreserve
+        concept: legal_retained_earnings
+        values: ["40000.00", "36000.00"]
+      - label: Gewinnvortrag
+        concept: profit_loss_carried_forward
+        values: ["213611.50", "139161.30"]
+      - label: Jahresgewinn
+        concept: profit_loss_for_the_year
+        values: ["97258.85", "98450.20"]
+      - label: Total Eigenkapital
+        concept: equity
+        values: ["550870.35", "473611.50"]
+        total: true
+      - label: Total Passiven
+        concept: total_liabilities_and_equity
+        values: ["1179206.30", "1153162.55"]
+        total: true
+text: [Der Anhang ist integrierender Bestandteil der Jahresrechnung.]
