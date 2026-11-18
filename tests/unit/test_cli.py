@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from financial_rag import cli
 from financial_rag.config import Settings
+from financial_rag.ingestion.importer import ImportResult
 from financial_rag.ingestion.reference import LoadResult
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
@@ -97,3 +98,28 @@ def test_reference_load_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0
     assert result.stdout == "32 concepts, 192 seed labels, 1 labels kept from review\n"
+
+
+def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_import(settings: Settings) -> ImportResult:
+        assert settings.archive_root == Path(".data")
+        return ImportResult(registered=1, unchanged=7, missing=1, hashed=1)
+
+    monkeypatch.setattr(cli, "_import_archive", fake_import)
+    result = runner.invoke(cli.app, ["import"])
+
+    assert result.exit_code == 0
+    assert result.stdout == (
+        "1 registered, 7 unchanged, 0 moved, 0 restored, 0 superseded, "
+        "1 missing, 0 duplicates, 1 hashed\n"
+    )
+
+
+def test_import_missing_archive() -> None:
+    # The working directory is an empty tmp_path, so .data doesn't exist. The
+    # scan fails before the first query, so no database is needed.
+    result = runner.invoke(cli.app, ["import"])
+
+    assert result.exit_code == 1
+    assert "Archive error" in result.stderr
+    assert ".data" in result.stderr

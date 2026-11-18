@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     logging: LoggingSettings
     database: DatabaseSettings
     llm: LlmSettings
+    # Stored document paths are relative to it. Not checked here, so commands
+    # that don't read the archive also run where the folder doesn't exist.
+    archive_root: Path
     # The same variables Compose uses to create the database, so each is set once.
     postgres_user: str
     postgres_password: SecretStr

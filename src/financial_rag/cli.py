@@ -1,6 +1,7 @@
 """The financial-rag command line."""
 
 import asyncio
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 from financial_rag.config import Settings
 from financial_rag.db.migrate import alembic_config
 from financial_rag.db.session import create_engine, create_sessionmaker
+from financial_rag.ingestion.importer import ImportResult, import_archive
 from financial_rag.ingestion.reference import (
     LoadResult,
     load_reference,
@@ -98,3 +100,25 @@ def reference_load(
         f"{result.concepts} concepts, {result.seed_labels} seed labels, "
         f"{result.skipped_labels} labels kept from review"
     )
+
+
+async def _import_archive(settings: Settings) -> ImportResult:
+    engine = create_engine(settings)
+    try:
+        # One transaction: committed on success, rolled back on any error.
+        async with create_sessionmaker(engine).begin() as session:
+            return await import_archive(session, settings.archive_root)
+    finally:
+        await engine.dispose()
+
+
+@app.command("import")
+def import_command(ctx: typer.Context) -> None:
+    """Register the PDFs under archive_root, read only; safe to run again."""
+    try:
+        result = asyncio.run(_import_archive(ctx.obj))
+    except OSError as error:
+        # Missing folder, not a folder, or no permission to read it.
+        typer.echo(f"Archive error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(", ".join(f"{n} {name}" for name, n in asdict(result).items()))

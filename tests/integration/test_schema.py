@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -107,6 +107,8 @@ async def round_trip(settings: Settings) -> None:
         document = Document(
             sha256="0" * 64,
             file_path="muster/2023.pdf",
+            file_size=181515,
+            file_mtime=datetime(2026, 11, 6, 17, 48, 1, 123456, tzinfo=UTC),
             status="registered",
             company_id=company.id,
         )

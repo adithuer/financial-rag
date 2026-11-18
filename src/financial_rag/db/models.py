@@ -64,6 +64,10 @@ class Document(Base):
     sha256: Mapped[str] = mapped_column(unique=True)
     # Relative to ARCHIVE_ROOT.
     file_path: Mapped[str]
+    # Size and modification time when the file was last checked; the importer
+    # hashes it again only when the path, size or modification time changes.
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    file_mtime: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str]
     # Filled by extraction, after the importer has created the row.
     doc_type: Mapped[str | None]
