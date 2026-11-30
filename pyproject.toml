@@ -12,7 +12,6 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
     "docling>=2.148.0",
-    "pandas>=2.3.3",
     "pgvector>=0.5.1",
     "procrastinate>=3.11.0",
     "psycopg[binary]>=3.3.9",
@@ -36,7 +35,8 @@ packages = ["src/financial_rag"]
 testpaths = ["tests"]
 addopts = ["--strict-markers"]
 markers = [
-    "integration: needs Docker (a real Postgres container)",
+    "integration: needs something outside the code, such as Docker or model files",
+    "docling: needs Docling's models (make models)",
     "llm: needs a running language model",
 ]
 
@@ -62,9 +62,6 @@ fixtures = [
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
-
-[tool.ruff]
-extend-exclude = ["parser"]  # until step 10 moves it into src/
 
 [tool.alembic]
 # Run through `financial-rag db ...`, which builds Alembic's config from this

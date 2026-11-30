@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from financial_rag import cli
 from financial_rag.config import Settings
 from financial_rag.ingestion.importer import ImportResult
+from financial_rag.ingestion.parsing import parser as parser_module
 from financial_rag.ingestion.reference import LoadResult
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
@@ -102,7 +103,7 @@ def test_reference_load_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_import(settings: Settings) -> ImportResult:
-        assert settings.archive_root == Path(".data")
+        assert settings.archive_root == Path(".data/archive")
         return ImportResult(registered=1, unchanged=7, missing=1, hashed=1)
 
     monkeypatch.setattr(cli, "_import_archive", fake_import)
@@ -115,17 +116,53 @@ def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_worker_command_runs_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[Settings] = []
+@pytest.fixture
+def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """What the worker command does, in order, with a fake parser and worker."""
+    calls: list[object] = []
 
-    async def fake_run_worker(settings: Settings) -> None:
-        calls.append(settings)
+    class FakeParser:
+        def __init__(self, models: Path, parsed_root: Path) -> None:
+            calls.append((models, parsed_root))
 
+        def load_models(self) -> None:
+            calls.append("load_models")
+
+    async def fake_run_worker(settings: Settings, parser: FakeParser) -> None:
+        assert isinstance(parser, FakeParser)
+        calls.append(("run_worker", settings.postgres_db))
+
+    monkeypatch.setattr(parser_module, "Parser", FakeParser)
     monkeypatch.setattr(cli, "run_worker", fake_run_worker)
+    return calls
+
+
+def test_worker_command_loads_the_models_before_it_starts(
+    worker_calls: list[object],
+) -> None:
     result = runner.invoke(cli.app, ["worker"])
 
     assert result.exit_code == 0
-    assert [settings.postgres_db for settings in calls] == ["test-db"]
+    assert worker_calls == [
+        (Path(".data/models/docling"), Path(".data/parsed")),
+        "load_models",
+        ("run_worker", "test-db"),
+    ]
+
+
+def test_worker_command_does_not_start_without_its_models(
+    worker_calls: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(self: object) -> None:
+        raise FileNotFoundError("no models")
+
+    # Already the fixture's fake parser.
+    monkeypatch.setattr(parser_module.Parser, "load_models", missing)
+    result = runner.invoke(cli.app, ["worker"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, FileNotFoundError)
+    assert ("run_worker", "test-db") not in worker_calls
 
 
 def test_import_missing_archive() -> None:

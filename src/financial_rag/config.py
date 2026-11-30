@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # Stored document paths are relative to it. Not checked here, so commands
     # that don't read the archive also run where the folder doesn't exist.
     archive_root: Path
+    # Docling's model weights, which `make models` downloads. Not checked here
+    # either: only parsing needs them.
+    docling_models: Path
+    # Docling's output per PDF; created on the first write.
+    parsed_root: Path
     # The same variables Compose uses to create the database, so each is set once.
     postgres_user: str
     postgres_password: SecretStr

@@ -1,8 +1,10 @@
 """The pipeline for one document. The job queue runs it; this module doesn't know the queue."""
 
 import asyncio
+import hashlib
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -12,8 +14,12 @@ from financial_rag.ingestion.documents import (
     PROCESSED,
     REGISTERED,
     SOURCE_CHANGED,
-    file_sha256,
 )
+
+if TYPE_CHECKING:
+    # Not imported at runtime: it loads Docling, which takes seconds, and every
+    # command imports this module.
+    from financial_rag.ingestion.parsing.parser import Parser
 
 logger = logging.getLogger(__name__)
 
@@ -22,36 +28,49 @@ OPEN = "open"
 
 
 async def process_document(
-    sessions: async_sessionmaker[AsyncSession], archive_root: Path, document_id: int
+    sessions: async_sessionmaker[AsyncSession],
+    archive_root: Path,
+    parser: "Parser",
+    document_id: int,
 ) -> None:
     """Run the pipeline stages for a registered document; skip any other.
 
     A missing file raises FileNotFoundError, so the job is retried: a failed
     mount must not turn every document into a review item.
     """
+    async with sessions() as session:
+        document = await session.get_one(Document, document_id)
+    if not _is_registered(document):
+        return
+
+    # No transaction or lock during the slow part: parsing can take minutes.
+    path, registered = document.file_path, document.sha256
+    pdf, current = await asyncio.to_thread(_read, archive_root / path)
+    # Never parse a different file than the one that was registered: these are
+    # the bytes that were hashed.
+    if current == registered:
+        # TODO(step 11): the next stages use the parsed document.
+        await asyncio.to_thread(parser.parse, pdf)
+
     async with sessions.begin() as session:
-        # Locked, so a concurrent import never loses its status change: it
-        # either waits for this transaction, or this one waits and reads it.
+        # Locked and checked again, so a concurrent import never loses its
+        # status change: it either waits for this transaction, or this one
+        # waits and reads it.
         document = await session.get_one(Document, document_id, with_for_update=True)
-        if document.status != REGISTERED:
-            # Superseded or missing since it was queued, or already processed.
-            logger.info(
-                "Skipped document %s: status is %s", document_id, document.status
-            )
+        if not _is_registered(document):
             return
-        # Never read a different file than the one that was registered.
-        current = await asyncio.to_thread(
-            file_sha256, archive_root / document.file_path
-        )
-        if current != document.sha256:
+        if current != registered:
+            if document.file_path != path:
+                # Not a changed file: the retry reads the new path.
+                raise RuntimeError(f"{path} moved to {document.file_path} meanwhile")
             document.status = SOURCE_CHANGED
             session.add(
                 ReviewItem(
                     document_id=document.id,
                     check_name=SOURCE_CHANGED,
                     details={
-                        "file_path": document.file_path,
-                        "registered_sha256": document.sha256,
+                        "file_path": path,
+                        "registered_sha256": registered,
                         "current_sha256": current,
                     },
                     status=OPEN,
@@ -60,12 +79,25 @@ async def process_document(
             logger.warning(
                 "Document %s not processed: %s changed since it was registered",
                 document_id,
-                document.file_path,
+                path,
             )
             return
-        # TODO(step 10): the pipeline stages run here, in order.
         document.status = PROCESSED
     logger.info("Processed document %s", document_id)
+
+
+def _is_registered(document: Document) -> bool:
+    if document.status == REGISTERED:
+        return True
+    # Superseded or missing since it was queued, or already processed.
+    logger.info("Skipped document %s: status is %s", document.id, document.status)
+    return False
+
+
+def _read(path: Path) -> tuple[bytes, str]:
+    """The file's bytes and their SHA-256."""
+    content = path.read_bytes()
+    return content, hashlib.sha256(content).hexdigest()
 
 
 async def mark_failed(

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import in_transaction, jobs, statuses
+from helpers import FakeParser, in_transaction, jobs, statuses
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,7 +42,7 @@ async def run_worker_until(
     timeout: float = 5,
 ) -> None:
     """Run a worker until done() is true, then cancel it, which stops it cleanly."""
-    worker = asyncio.create_task(run_worker(settings))
+    worker = asyncio.create_task(run_worker(settings, FakeParser()))
     engine = create_engine(settings)
     try:
         async with asyncio.timeout(timeout):

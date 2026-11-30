@@ -1,5 +1,9 @@
-"""Step 9's "Done when": two worker processes process each document exactly once."""
+"""Step 9's "Done when": two worker processes process each document exactly once.
 
+The workers run the real command, so they parse with Docling and its models.
+"""
+
+import hashlib
 import json
 import os
 import subprocess
@@ -18,17 +22,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import Settings
 from financial_rag.ingestion.importer import import_archive
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.docling]
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 # The console script of this environment, so the workers run the code under test.
 WORKER_COMMAND = [str(Path(sys.executable).parent / "financial-rag"), "worker"]
+# Each worker loads Docling's models first, which can take half a minute.
+TIMEOUT_SECONDS = 120
 
 type Worker = tuple[subprocess.Popen[bytes], Path]
 
 
 def write_config(settings: Settings, archive: Path, folder: Path) -> Path:
-    """The repository's config.yaml, pointed at the test database and archive."""
+    """The repository's config.yaml, pointed at the test database and folders."""
     config = yaml.safe_load(REPO_CONFIG.read_text(encoding="utf-8"))
     config["logging"] = {"level": "info", "format": "json"}
     config["database"] = {
@@ -36,6 +42,9 @@ def write_config(settings: Settings, archive: Path, folder: Path) -> Path:
         "port": settings.database.port,
     }
     config["archive_root"] = str(archive)
+    # Absolute, because the workers don't run in the repository.
+    config["docling_models"] = str(settings.docling_models.resolve())
+    config["parsed_root"] = str(folder / "parsed")
     path = folder / "config.yaml"
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return path
@@ -56,7 +65,7 @@ def start_worker(env: dict[str, str], folder: Path, name: str) -> Worker:
 
 
 def wait_until(condition: Callable[[], bool], workers: list[Worker]) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     while not condition():
         for process, log in workers:
             if process.poll() is not None:
@@ -64,7 +73,7 @@ def wait_until(condition: Callable[[], bool], workers: list[Worker]) -> None:
                     f"{log.name} exited with {process.returncode}:\n{log.read_text()}"
                 )
         if time.monotonic() > deadline:
-            raise TimeoutError("Not done after 30 s")
+            raise TimeoutError(f"Not done after {TIMEOUT_SECONDS} s")
         time.sleep(0.2)
 
 
@@ -119,3 +128,8 @@ def test_two_workers_process_each_document_exactly_once(
     processed = sorted(id for _, log in workers for id in processed_ids(log))
     # Each id once: a document processed twice would appear twice.
     assert processed == sorted(statuses(settings))
+    # Docling's output for each PDF, and no temporary file left behind.
+    assert sorted(path.name for path in (tmp_path / "parsed").iterdir()) == sorted(
+        f"{hashlib.sha256(pdf.read_bytes()).hexdigest()}.json.gz"
+        for pdf in archive.iterdir()
+    )

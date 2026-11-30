@@ -42,6 +42,7 @@ db-shell:
 # The only target that needs internet access: download every model once,
 # then restart the services offline.
 models:
+	uv run docling-tools models download layout tableformer -o "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().docling_models)')"
 	OFFLINE=false $(COMPOSE) up -d --wait
 	$(COMPOSE) exec ollama ollama pull "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().llm.model)')"
 	$(COMPOSE) up -d --wait

@@ -3,7 +3,7 @@
 ## Folders
 
 - `.claude/` – Claude Code plans, decision log and local settings (not committed)
-- `.data/` – real documents, parsed output and the gold set (not committed)
+- `.data/` – real documents (`archive/`), parsed output (`parsed/`), Docling's model weights (`models/docling/`) and the gold set (not committed)
 - `.github/` – CI/CD workflows and GitHub repository settings
 - `.tmp/` – scratch files (not committed)
 - `.venv/` – virtual environment managed by uv (not committed)
@@ -13,7 +13,6 @@
 - `docs/` – guides for evaluation, Kubernetes and deployment
 - `evals/` – test sets for the evaluation runner
 - `migrations/` – Alembic database migrations
-- `parser/` – existing Docling table parser, to be moved into `src/financial_rag/ingestion/parsing/`
 - `reference_data/` – concept list with its hierarchy
 - `scripts/` – one-off helper scripts
 - `src/` – the `financial_rag` Python package
@@ -55,7 +54,7 @@ The tables are defined in `src/financial_rag/db/models.py`, and Alembic migratio
 - `uv run financial-rag db downgrade <revision>` – undo migrations, for example `base` for an empty database
 - `uv run financial-rag db revision -m "message"` – generate a migration from the models; `--empty` for one written by hand. Review every generated file before committing it.
 
-`make test-integration` needs Docker: it starts its own Postgres container (same image as `compose.yaml`) and never touches the Compose database. It also fails when the models and the migrations disagree.
+`make test-integration` needs Docker: it starts its own Postgres container (same image as `compose.yaml`) and never touches the Compose database. It also fails when the models and the migrations disagree. Its parsing tests need Docling's models instead (`make models`), and the test with two workers needs both; to leave out every test that needs the models, run `uv run pytest -m "integration and not docling"`.
 
 ## Reference data
 
@@ -80,7 +79,7 @@ Docker Compose runs the services our code talks to, defined in `compose.yaml`. O
 - `make up` – start the services and wait until each one is healthy
 - `make down` – stop them; data stays in the named volumes
 - `make db-shell` – open `psql` in the Postgres container
-- `make models` – download the LLM (`llm.model` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
+- `make models` – download Docling's layout and table models into `docling_models` (about 670 MB), the LLM (`llm.model` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. Parsing loads Docling's models only from that folder and runs no OCR. `financial-rag worker` loads them before it takes its first job, and stops if they are missing. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
 
 | Service | Port | What it does |
 | --- | --- | --- |

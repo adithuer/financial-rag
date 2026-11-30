@@ -128,4 +128,13 @@ def import_command(ctx: typer.Context) -> None:
 @app.command("worker")
 def worker_command(ctx: typer.Context) -> None:
     """Process queued documents one at a time until stopped (Ctrl+C)."""
-    asyncio.run(run_worker(ctx.obj))
+    # Imported here, because Docling takes seconds to import and only the
+    # worker needs it.
+    from financial_rag.ingestion.parsing.parser import Parser
+
+    settings: Settings = ctx.obj
+    parser = Parser(settings.docling_models, settings.parsed_root)
+    # Before the first job: without its models, a worker would fail every
+    # document it takes.
+    parser.load_models()
+    asyncio.run(run_worker(settings, parser))

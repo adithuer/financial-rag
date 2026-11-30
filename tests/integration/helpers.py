@@ -11,8 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import Settings
 from financial_rag.db.models import Document
 from financial_rag.db.session import create_engine, create_sessionmaker
+from financial_rag.ingestion.parsing.model import ParsedDocument
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "pdfs"
+
+
+class FakeParser:
+    """Stands in for Parser, so a test needs no models; keeps the bytes it was given."""
+
+    def __init__(self) -> None:
+        self.parsed: list[bytes] = []
+
+    def parse(self, pdf: bytes) -> ParsedDocument:
+        self.parsed.append(pdf)
+        return ParsedDocument(pages=[], items=[])
 
 
 def in_transaction[T](

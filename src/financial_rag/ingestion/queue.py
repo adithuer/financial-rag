@@ -5,6 +5,7 @@ library changes this file and the migration that creates its tables.
 """
 
 from collections.abc import Collection
+from typing import TYPE_CHECKING
 
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
 from procrastinate.types import JSONDict
@@ -13,6 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import Settings
 from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion.tasks import mark_failed, process_document
+
+if TYPE_CHECKING:
+    # Not imported at runtime, as in tasks.py.
+    from financial_rag.ingestion.parsing.parser import Parser
 
 # A failing job runs 1 + RETRIES times, RETRY_WAIT_SECONDS apart.
 RETRIES = 3
@@ -32,7 +37,9 @@ app = App(connector=PsycopgConnector())
 async def process_document_job(context: JobContext, document_id: int) -> None:
     worker = context.additional_context
     try:
-        await process_document(worker["sessions"], worker["archive_root"], document_id)
+        await process_document(
+            worker["sessions"], worker["archive_root"], worker["parser"], document_id
+        )
     except Exception as error:
         # job.attempts counts the earlier runs; RetryStrategy stops retrying
         # once it reaches max_attempts, so this run was the last one.
@@ -58,8 +65,8 @@ async def enqueue(session: AsyncSession, document_ids: Collection[int]) -> None:
     await deferrer.batch_defer_async(*jobs)
 
 
-async def run_worker(settings: Settings) -> None:
-    """Process queued jobs one at a time until stopped.
+async def run_worker(settings: Settings, parser: "Parser") -> None:
+    """Process queued jobs one at a time until stopped, all with the same parser.
 
     SIGINT (Ctrl+C), SIGTERM or cancelling the task lets the running job
     finish, then returns.
@@ -85,6 +92,7 @@ async def run_worker(settings: Settings) -> None:
                     additional_context={
                         "sessions": create_sessionmaker(engine),
                         "archive_root": settings.archive_root,
+                        "parser": parser,
                     },
                 )
     finally:

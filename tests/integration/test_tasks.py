@@ -8,14 +8,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import in_transaction, statuses
-from sqlalchemy import select, update
+from helpers import FakeParser, in_transaction, statuses
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from financial_rag.config import Settings
 from financial_rag.db.models import Document, ReviewItem
 from financial_rag.db.session import create_engine, create_sessionmaker
+from financial_rag.ingestion import tasks
 from financial_rag.ingestion.importer import import_archive
+from financial_rag.ingestion.parsing.model import ParsedDocument
 from financial_rag.ingestion.tasks import mark_failed, process_document
 
 pytestmark = pytest.mark.integration
@@ -54,9 +56,13 @@ def with_sessions(
     asyncio.run(main())
 
 
-def process(settings: Settings, archive: Path, document_id: int) -> None:
+def process(
+    settings: Settings, archive: Path, document_id: int, parser: Any = None
+) -> None:
+    parser = parser or FakeParser()
     with_sessions(
-        settings, lambda sessions: process_document(sessions, archive, document_id)
+        settings,
+        lambda sessions: process_document(sessions, archive, parser, document_id),
     )
 
 
@@ -74,6 +80,8 @@ def status_and_error(settings: Settings, document_id: int) -> tuple[str, str | N
 
 def set_status(settings: Settings, document_id: int, status: str) -> None:
     async def write(session: AsyncSession) -> None:
+        # Fails instead of waiting for a lock that is never released.
+        await session.execute(text("SET LOCAL lock_timeout = '2s'"))
         await session.execute(
             update(Document).where(Document.id == document_id).values(status=status)
         )
@@ -108,9 +116,11 @@ def test_registered_document_becomes_processed(
 ) -> None:
     document_id = ids["de_basic.pdf"]
     before = statuses(migrated)
+    parser = FakeParser()
 
-    process(migrated, archive, document_id)
+    process(migrated, archive, document_id, parser)
 
+    assert parser.parsed == [(archive / "de_basic.pdf").read_bytes()]
     assert statuses(migrated) == {**before, document_id: "processed"}
     assert f"Processed document {document_id}" in caplog.messages
     assert review_items(migrated) == []
@@ -125,9 +135,11 @@ def test_processing_twice_changes_nothing(
     document_id = ids["de_basic.pdf"]
     process(migrated, archive, document_id)
     after_first = statuses(migrated)
+    parser = FakeParser()
 
-    process(migrated, archive, document_id)
+    process(migrated, archive, document_id, parser)
 
+    assert parser.parsed == []
     assert statuses(migrated) == after_first
     assert caplog.messages.count(f"Processed document {document_id}") == 1
     assert f"Skipped document {document_id}: status is processed" in caplog.messages
@@ -139,10 +151,46 @@ def test_document_no_longer_current_is_skipped(
 ) -> None:
     document_id = ids["de_basic.pdf"]
     set_status(migrated, document_id, status)
+    parser = FakeParser()
 
-    process(migrated, archive, document_id)
+    process(migrated, archive, document_id, parser)
 
+    assert parser.parsed == []
     assert statuses(migrated)[document_id] == status
+
+
+def test_status_changed_while_parsing_is_kept(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+
+    class SupersededWhileParsing(FakeParser):
+        def parse(self, pdf: bytes) -> ParsedDocument:
+            # From a second connection; fails if process_document holds the lock.
+            set_status(migrated, document_id, "superseded")
+            return super().parse(pdf)
+
+    parser = SupersededWhileParsing()
+    process(migrated, archive, document_id, parser)
+
+    assert len(parser.parsed) == 1
+    assert statuses(migrated)[document_id] == "superseded"
+
+
+def test_failed_parse_raises_and_changes_nothing(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    before = statuses(migrated)
+
+    class FailingParser(FakeParser):
+        def parse(self, pdf: bytes) -> ParsedDocument:
+            raise ValueError("not a readable PDF")
+
+    with pytest.raises(ValueError, match="not a readable PDF"):
+        process(migrated, archive, ids["de_basic.pdf"], FailingParser())
+
+    assert statuses(migrated) == before
+    assert review_items(migrated) == []
 
 
 def test_changed_file_goes_to_review_instead_of_processing(
@@ -155,9 +203,11 @@ def test_changed_file_goes_to_review_instead_of_processing(
     path = archive / "de_basic.pdf"
     registered = sha256(path)
     path.write_bytes(path.read_bytes() + b"\n% corrected\n")
+    parser = FakeParser()
 
-    process(migrated, archive, document_id)
+    process(migrated, archive, document_id, parser)
 
+    assert parser.parsed == []
     assert statuses(migrated)[document_id] == "source_changed"
     assert review_items(migrated) == [
         (
@@ -172,6 +222,36 @@ def test_changed_file_goes_to_review_instead_of_processing(
         )
     ]
     assert f"Processed document {document_id}" not in caplog.messages
+
+
+def test_file_moved_before_it_is_read_is_retried_at_its_new_path(
+    migrated: Settings,
+    archive: Path,
+    ids: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An import moves the document after its path was read from the database."""
+    document_id = ids["de_basic.pdf"]
+    content = (archive / "de_basic.pdf").read_bytes()
+    read = tasks._read
+
+    def import_first(path: Path) -> tuple[bytes, str]:
+        (archive / "de_basic.pdf").rename(archive / "moved.pdf")
+        (archive / "de_basic.pdf").write_bytes(b"%PDF-1.7 another document")
+        in_transaction(migrated, lambda session: import_archive(session, archive))
+        return read(path)
+
+    monkeypatch.setattr(tasks, "_read", import_first)
+    with pytest.raises(RuntimeError, match="de_basic.pdf moved to moved.pdf"):
+        process(migrated, archive, document_id)
+    assert statuses(migrated)[document_id] == "registered"
+    assert review_items(migrated) == []
+
+    monkeypatch.setattr(tasks, "_read", read)
+    parser = FakeParser()
+    process(migrated, archive, document_id, parser)
+    assert parser.parsed == [content]
+    assert statuses(migrated)[document_id] == "processed"
 
 
 def test_missing_file_raises_and_changes_nothing(

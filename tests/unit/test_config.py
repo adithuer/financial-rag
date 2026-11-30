@@ -11,7 +11,9 @@ VALID_YAML = (
     "logging:\n  level: info\n  format: json\n"
     "database:\n  host: localhost\n  port: 5432\n"
     "llm:\n  model: qwen3:4b\n"
-    "archive_root: .data/\n"
+    "archive_root: .data/archive/\n"
+    "docling_models: .data/models/docling/\n"
+    "parsed_root: .data/parsed/\n"
 )
 
 
@@ -40,7 +42,9 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.database.host == "localhost"
     assert settings.database.port == 5432
     assert settings.llm.model == "qwen3:4b"
-    assert settings.archive_root == Path(".data")
+    assert settings.archive_root == Path(".data/archive")
+    assert settings.docling_models == Path(".data/models/docling")
+    assert settings.parsed_root == Path(".data/parsed")
 
 
 def test_environment_variable_overrides_yaml(
