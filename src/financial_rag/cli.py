@@ -5,13 +5,37 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 import typer
 from alembic import command
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from financial_rag.config import Settings
 from financial_rag.db.migrate import alembic_config
-from financial_rag.db.session import create_engine, create_sessionmaker
+from financial_rag.db.models import Document
+from financial_rag.db.session import (
+    create_database,
+    create_engine,
+    create_sessionmaker,
+)
+from financial_rag.evaluation.benchmark_report import benchmark_report, summary
+from financial_rag.evaluation.benchmarks import (
+    FINANCEBENCH_SPLITS,
+    benchmark_counts,
+    download,
+    finqa_mismatches,
+    load_financebench_questions,
+    load_parsebench_tables,
+    load_t2_questions,
+    read_hashes,
+)
+from financial_rag.evaluation.jobs import (
+    closed_book_bodies,
+    export_job,
+    import_results,
+    run_job,
+)
 from financial_rag.ingestion.importer import ImportResult, import_archive
 from financial_rag.ingestion.queue import run_worker
 from financial_rag.ingestion.reference import (
@@ -28,6 +52,14 @@ db_app = typer.Typer(no_args_is_help=True, help="Database migrations (Alembic)."
 app.add_typer(db_app, name="db")
 reference_app = typer.Typer(no_args_is_help=True, help="Reference data: concepts.")
 app.add_typer(reference_app, name="reference")
+benchmarks_app = typer.Typer(
+    no_args_is_help=True, help="Public benchmark data for evaluation."
+)
+app.add_typer(benchmarks_app, name="benchmarks")
+jobs_app = typer.Typer(
+    no_args_is_help=True, help="Job files for runs elsewhere, such as a GPU cluster."
+)
+app.add_typer(jobs_app, name="jobs")
 
 # Relative to the working directory, like conf/config.yaml.
 CONCEPTS_FILE = Path("reference_data/concepts.yaml")
@@ -50,6 +82,16 @@ def config_show(ctx: typer.Context) -> None:
     """Print the merged settings as JSON, with secrets masked."""
     settings: Settings = ctx.obj
     typer.echo(settings.model_dump_json(indent=2))
+
+
+@db_app.command("create")
+def db_create(ctx: typer.Context) -> None:
+    """Create the database postgres_db names, if it doesn't exist yet."""
+    settings: Settings = ctx.obj
+    if asyncio.run(create_database(settings)):
+        typer.echo(f"Created database {settings.postgres_db}")
+    else:
+        typer.echo(f"Database {settings.postgres_db} already exists")
 
 
 @db_app.command("upgrade")
@@ -123,6 +165,131 @@ def import_command(ctx: typer.Context) -> None:
         typer.echo(f"Archive error: {error}", err=True)
         raise typer.Exit(code=1) from None
     typer.echo(", ".join(f"{n} {name}" for name, n in asdict(result).items()))
+
+
+@benchmarks_app.command("download")
+def benchmarks_download(ctx: typer.Context) -> None:
+    """Download the pinned benchmark files into benchmarks_root; safe to run again."""
+    settings: Settings = ctx.obj
+    # The timeout applies to each step (connect, each read), not to a whole file.
+    with httpx.Client(timeout=60) as client:
+        download(settings.benchmarks_root, client)
+
+
+@benchmarks_app.command("report")
+def benchmarks_report(ctx: typer.Context) -> None:
+    """Write a report on the downloaded benchmark data to eval_root/benchmarks.md."""
+    settings: Settings = ctx.obj
+    root = settings.benchmarks_root
+    try:
+        questions = {
+            "finqa": load_t2_questions(root, "finqa"),
+            "tatdqa": load_t2_questions(root, "tatdqa"),
+            "financebench": load_financebench_questions(root, FINANCEBENCH_SPLITS),
+        }
+        hashes = {name: read_hashes(root, name) for name in questions}
+        report = benchmark_report(
+            questions, hashes, finqa_mismatches(root), load_parsebench_tables(root)
+        )
+    except (OSError, ValueError) as error:
+        # A file missing before the download, or a PDF missing after it.
+        typer.echo(f"Benchmark data error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    file = settings.eval_root / "benchmarks.md"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(report, encoding="utf-8")
+    for name, dataset_questions in questions.items():
+        typer.echo(summary(name, dataset_questions))
+    typer.echo(f"Report: {file}")
+
+
+async def _document_hashes(settings: Settings) -> set[str]:
+    engine = create_engine(settings)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            return set(await session.scalars(select(Document.sha256)))
+    finally:
+        await engine.dispose()
+
+
+@benchmarks_app.command("count")
+def benchmarks_count(ctx: typer.Context) -> None:
+    """Count the configured database's documents in each benchmark, by SHA-256."""
+    settings: Settings = ctx.obj
+    hashes = asyncio.run(_document_hashes(settings))
+    try:
+        per_list, outside = benchmark_counts(settings.benchmarks_root, hashes)
+    except OSError as error:
+        typer.echo(f"Benchmark data error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"Database {settings.postgres_db}: {len(hashes):,} documents")
+    for name, count in per_list.items():
+        typer.echo(f"{name}: {count:,}")
+    typer.echo(f"in no benchmark: {outside:,}")
+
+
+@jobs_app.command("export-sample")
+def jobs_export_sample(
+    ctx: typer.Context,
+    limit: Annotated[int, typer.Option(help="Number of FinQA dev questions.")] = 3,
+    name: Annotated[str, typer.Option(help="Folder below eval_root/jobs.")] = "sample",
+) -> None:
+    """Export FinQA dev questions without documents as a chat job."""
+    settings: Settings = ctx.obj
+    try:
+        questions = load_t2_questions(settings.benchmarks_root, "finqa")
+        dev = [q for q in questions if q.split == "dev"][:limit]
+        folder = settings.eval_root / "jobs" / name
+        export_job(
+            folder,
+            "/v1/chat/completions",
+            settings.llm.model,
+            {"temperature": 0, "max_tokens": 256},
+            closed_book_bodies(dev),
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(f"Job error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"Exported {len(dev)} requests to {folder}")
+
+
+@jobs_app.command("run")
+def jobs_run(
+    folder: Annotated[Path, typer.Argument(help="The job's folder.")],
+    base_url: Annotated[
+        str, typer.Option(help="OpenAI-compatible server, without /v1.")
+    ],
+    model_revision: Annotated[
+        str, typer.Option(help="Ollama digest or Hugging Face commit of the model.")
+    ],
+    precision: Annotated[str, typer.Option(help="Such as bf16 or Q4_K_M.")],
+    gpu: Annotated[str, typer.Option(help='GPU the model runs on, or "none".')],
+) -> None:
+    """Send a job's requests to a server and write results.jsonl and run.json."""
+    # Answers on a CPU can take minutes each.
+    with httpx.Client(timeout=600) as client:
+        run_job(folder, client, base_url, model_revision, precision, gpu)
+    typer.echo(f"Wrote {folder / 'results.jsonl'} and {folder / 'run.json'}")
+
+
+@jobs_app.command("import")
+def jobs_import(
+    folder: Annotated[Path, typer.Argument(help="The job's folder.")],
+) -> None:
+    """Check a job's results against its export and summarize them."""
+    try:
+        run, results = import_results(folder)
+    except (OSError, ValueError) as error:
+        # ValueError includes pydantic's ValidationError for a faulty run.json.
+        typer.echo(f"Job error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(
+        f"{len(results)} results from {run.model} (revision {run.model_revision}, "
+        f"{run.precision}, GPU {run.gpu})"
+    )
+    custom_id, body = next(iter(results.items()))
+    answer = body["choices"][0]["message"]["content"] if "choices" in body else body
+    typer.echo(f"{custom_id}: {answer!r}")
 
 
 @app.command("worker")

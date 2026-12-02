@@ -1,0 +1,39 @@
+# FinanceBench has no splits, so its 32 companies were divided once into two
+# halves of 16 (step 11.5): the sorted company names were shuffled with
+# random.Random(20261202).shuffle(), and the first 16 became dev. The seed was
+# chosen before the result was seen. Dev: 70 questions, test: 80.
+# Tune on dev and use test once; never move a company after a test run.
+dev:
+  - "AMD"
+  - "Activision Blizzard"
+  - "Amazon"
+  - "Amcor"
+  - "American Water Works"
+  - "Boeing"
+  - "CVS Health"
+  - "Coca-Cola"
+  - "Corning"
+  - "JPMorgan"
+  - "Kraft Heinz"
+  - "Lockheed Martin"
+  - "MGM Resorts"
+  - "Nike"
+  - "Paypal"
+  - "Verizon"
+test:
+  - "3M"
+  - "AES Corporation"
+  - "Adobe"
+  - "American Express"
+  - "Best Buy"
+  - "Block"
+  - "Costco"
+  - "Foot Locker"
+  - "General Mills"
+  - "Johnson & Johnson"
+  - "Microsoft"
+  - "Netflix"
+  - "PepsiCo"
+  - "Pfizer"
+  - "Ulta Beauty"
+  - "Walmart"

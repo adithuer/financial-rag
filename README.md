@@ -3,12 +3,12 @@
 ## Folders
 
 - `.claude/` – Claude Code plans, decision log and local settings (not committed)
-- `.data/` – real documents (`archive/`), parsed output (`parsed/`), Docling's model weights (`models/docling/`) and the gold set (not committed)
+- `.data/` – real documents (`archive/`), parsed output (`parsed/`), Docling's model weights (`models/docling/`), public benchmark data (`benchmarks/`), evaluation reports, jobs and each benchmark's parsed output (`eval/`) and the gold set (not committed)
 - `.github/` – CI/CD workflows and GitHub repository settings
 - `.tmp/` – scratch files (not committed)
 - `.venv/` – virtual environment managed by uv (not committed)
 - `_archive/` – old files kept locally but no longer used (not committed)
-- `conf/` – `config.yaml` with the tuning values shared by every machine
+- `conf/` – `config.yaml` with the tuning values shared by every machine, and `eval/` with what differs for each benchmark
 - `deploy/` – Dockerfile and Kubernetes manifests (Kustomize base with CPU and GPU overlays)
 - `docs/` – guides for evaluation, Kubernetes and deployment
 - `evals/` – test sets for the evaluation runner
@@ -28,7 +28,7 @@ Settings come from three files, each with one job:
 
 The app reaches Postgres at `database.host` and `database.port` from `config.yaml`, with user, password and database name from the `POSTGRES_*` variables below.
 
-Values in `config.yaml` are not overridden by the environment or `.env`. The one exception is `LOGGING_LEVEL`, set in the shell for a single run: `LOGGING_LEVEL=debug uv run financial-rag ...`. For other values on one machine, copy `config.yaml` and point `CONFIG_FILE` to the copy. Secrets come from the environment, then from `.env`.
+Values in `config.yaml` are not overridden by the environment or `.env`. The one exception is `LOGGING_LEVEL`, set in the shell for a single run: `LOGGING_LEVEL=debug uv run financial-rag ...`. For other values on one machine, write a second YAML file with only those values and list it after `config.yaml` in `CONFIG_FILE`. Secrets come from the environment, then from `.env`.
 
 To see the merged result, with secrets masked:
 
@@ -38,7 +38,7 @@ uv run financial-rag config show
 
 | Variable | Meaning | Example |
 | --- | --- | --- |
-| `CONFIG_FILE` | Path to the YAML file, relative to the working directory. Environment only, not `.env`. | `conf/config.yaml` |
+| `CONFIG_FILE` | Path to the YAML file, relative to the working directory. Several files are separated by `:`; later files override earlier ones key by key, as `conf/eval/*.yaml` do for the benchmarks. Environment only, not `.env`. | `conf/config.yaml` or `conf/config.yaml:conf/eval/finqa.yaml` |
 | `LOGGING_LEVEL` | Overrides `logging.level` for one run: `debug`, `info`, `warning`, `error` or `critical`. Environment only, not `.env`. | `debug` |
 | `POSTGRES_USER` | Database user that Compose creates on the first start; the app connects as this user. In `.env`. | `financial_rag` |
 | `POSTGRES_PASSWORD` | Password of that user. In `.env`. | a long random string |
@@ -52,6 +52,7 @@ The tables are defined in `src/financial_rag/db/models.py`, and Alembic migratio
 
 - `uv run financial-rag db upgrade` – apply all migrations (or up to a given revision)
 - `uv run financial-rag db downgrade <revision>` – undo migrations, for example `base` for an empty database
+- `uv run financial-rag db create` – create the database `postgres_db` names, if it is missing. Compose creates only `POSTGRES_DB`; the benchmark databases from `conf/eval/` need this first.
 - `uv run financial-rag db revision -m "message"` – generate a migration from the models; `--empty` for one written by hand. Review every generated file before committing it.
 
 `make test-integration` needs Docker: it starts its own Postgres container (same image as `compose.yaml`) and never touches the Compose database. It also fails when the models and the migrations disagree. Its parsing tests need Docling's models instead (`make models`), and the test with two workers needs both; to leave out every test that needs the models, run `uv run pytest -m "integration and not docling"`.
@@ -71,6 +72,10 @@ The tables are defined in `src/financial_rag/db/models.py`, and Alembic migratio
 - `expected/<name>.json` – what the pipeline should extract from it: document type, header fields, tables and every fact
 
 After changing a source file, run `make fixtures` and commit the source and its outputs together. It renders with WeasyPrint from the `fixtures` dependency group, which `make install` leaves out. WeasyPrint needs the Pango library from the system (see its [installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)), and the PDFs use the DejaVu Sans font. Running it again gives identical files, but another machine with other fonts or library versions can produce different bytes for the same content.
+
+## Evaluation
+
+Public benchmarks (T²-RAGBench, FinQA, FinanceBench and ParseBench) measure each stage. [docs/evaluation.md](docs/evaluation.md) describes downloading them (`financial-rag benchmarks download`), their questions, their own databases and jobs for a GPU cluster.
 
 ## Local services
 

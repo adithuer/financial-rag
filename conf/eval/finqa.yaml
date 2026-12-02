@@ -1,0 +1,14 @@
+# FinQA from T²-RAGBench (step 11), over conf/config.yaml:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/finqa.yaml uv run financial-rag ...
+# Only the values that differ for this dataset; everything else comes from
+# conf/config.yaml, so evaluation always runs with the current settings.
+
+# Its own database, so its pages never mix with other documents. It wins over
+# POSTGRES_DB from .env; create it with `financial-rag db create`.
+postgres_db: eval_finqa
+
+# Every split's PDFs, as `financial-rag benchmarks download` saves them.
+archive_root: .data/benchmarks/t2-ragbench/data/FinQA/
+
+# Docling's output for this dataset only.
+parsed_root: .data/eval/finqa/parsed/

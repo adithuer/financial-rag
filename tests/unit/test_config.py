@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 from financial_rag.config import LoggingSettings, Settings
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
+REPO_EVAL = REPO_CONFIG.parent / "eval"
 
 VALID_YAML = (
     "logging:\n  level: info\n  format: json\n"
@@ -14,6 +16,8 @@ VALID_YAML = (
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"
+    "benchmarks_root: .data/benchmarks/\n"
+    "eval_root: .data/eval/\n"
 )
 
 
@@ -45,6 +49,8 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.archive_root == Path(".data/archive")
     assert settings.docling_models == Path(".data/models/docling")
     assert settings.parsed_root == Path(".data/parsed")
+    assert settings.benchmarks_root == Path(".data/benchmarks")
+    assert settings.eval_root == Path(".data/eval")
 
 
 def test_environment_variable_overrides_yaml(
@@ -113,3 +119,66 @@ def test_missing_database_password_stops_at_startup(
 def test_missing_config_file_stops_at_startup() -> None:
     with pytest.raises(FileNotFoundError, match="CONFIG_FILE"):
         Settings()
+
+
+def config_files(*names: str) -> str:
+    """A CONFIG_FILE value that lists several files."""
+    return os.pathsep.join(names)
+
+
+def test_later_config_file_overrides_single_keys(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(isolated, VALID_YAML)
+    (isolated / "conf" / "local.yaml").write_text("database:\n  port: 6543\n")
+    monkeypatch.setenv(
+        "CONFIG_FILE", config_files("conf/config.yaml", "conf/local.yaml")
+    )
+
+    settings = Settings()
+    assert settings.database.port == 6543
+    # The rest of the section comes from the first file.
+    assert settings.database.host == "localhost"
+
+
+def test_missing_later_config_file_stops_at_startup(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(isolated, VALID_YAML)
+    monkeypatch.setenv(
+        "CONFIG_FILE", config_files("conf/config.yaml", "conf/gone.yaml")
+    )
+    with pytest.raises(FileNotFoundError, match="gone.yaml"):
+        Settings()
+
+
+def test_database_name_in_a_config_file_wins_over_postgres_db(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(isolated, VALID_YAML + "postgres_db: eval_test\n")
+    assert Settings().postgres_db == "eval_test"
+
+
+@pytest.mark.parametrize("dataset", ["finqa", "tatdqa", "financebench"])
+def test_repository_eval_config_files(
+    dataset: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(
+        "CONFIG_FILE",
+        config_files(str(REPO_CONFIG), str(REPO_EVAL / f"{dataset}.yaml")),
+    )
+    settings = Settings()
+    assert settings.postgres_db == f"eval_{dataset}"
+    assert settings.archive_root.is_relative_to(settings.benchmarks_root)
+    assert settings.parsed_root == Path(f".data/eval/{dataset}/parsed")
+    # Everything else comes from config.yaml.
+    assert settings.database.host == "localhost"
+    assert settings.llm.model == "qwen3:4b"
+
+
+def test_every_eval_config_file_is_tested() -> None:
+    assert sorted(f.stem for f in REPO_EVAL.glob("*.yaml")) == [
+        "financebench",
+        "finqa",
+        "tatdqa",
+    ]

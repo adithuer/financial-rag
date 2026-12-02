@@ -878,6 +878,8 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "docling" },
+    { name = "httpx" },
+    { name = "huggingface-hub" },
     { name = "pgvector" },
     { name = "procrastinate" },
     { name = "psycopg", extra = ["binary"] },
@@ -905,6 +907,8 @@ fixtures = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "docling", specifier = ">=2.148.0" },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "huggingface-hub", specifier = ">=1.33.0" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "procrastinate", specifier = ">=3.11.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },

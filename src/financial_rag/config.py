@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     docling_models: Path
     # Docling's output per PDF; created on the first write.
     parsed_root: Path
+    # Public benchmark data, one folder per dataset; created by the download.
+    benchmarks_root: Path
+    # Evaluation reports; created on the first write.
+    eval_root: Path
     # The same variables Compose uses to create the database, so each is set once.
     postgres_user: str
     postgres_password: SecretStr
@@ -60,12 +64,16 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         # Relative to the current working directory, so run from the project root.
-        config_file = Path(os.environ.get("CONFIG_FILE", DEFAULT_CONFIG_FILE))
-        if not config_file.is_file():
-            raise FileNotFoundError(
-                f"Config file not found: {config_file.resolve()}. "
-                "Run from the project root or set CONFIG_FILE."
-            )
+        # Several files are separated like PATH, for example
+        # conf/config.yaml:conf/eval/finqa.yaml; later files win key by key.
+        names = os.environ.get("CONFIG_FILE", DEFAULT_CONFIG_FILE)
+        config_files = [Path(name) for name in names.split(os.pathsep)]
+        for config_file in config_files:
+            if not config_file.is_file():
+                raise FileNotFoundError(
+                    f"Config file not found: {config_file.resolve()}. "
+                    "Run from the project root or set CONFIG_FILE."
+                )
         # The only override of config.yaml: LOGGING_LEVEL from the shell environment.
         level = os.environ.get("LOGGING_LEVEL")
         logging_level = InitSettingsSource(
@@ -76,7 +84,9 @@ class Settings(BaseSettings):
         return (
             init_settings,
             logging_level,
-            YamlConfigSettingsSource(settings_cls, yaml_file=config_file),
+            YamlConfigSettingsSource(
+                settings_cls, yaml_file=config_files, deep_merge=True
+            ),
             env_settings,
             dotenv_settings,
         )

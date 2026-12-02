@@ -1,0 +1,14 @@
+# FinanceBench (step 11), over conf/config.yaml:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/financebench.yaml uv run financial-rag ...
+# Only the values that differ for this dataset; everything else comes from
+# conf/config.yaml, so evaluation always runs with the current settings.
+
+# Its own database, so its pages never mix with other documents. It wins over
+# POSTGRES_DB from .env; create it with `financial-rag db create`.
+postgres_db: eval_financebench
+
+# The filings the questions use and the 10-Ks for 2022, each once.
+archive_root: .data/benchmarks/financebench/pdfs/
+
+# Docling's output for this dataset only.
+parsed_root: .data/eval/financebench/parsed/

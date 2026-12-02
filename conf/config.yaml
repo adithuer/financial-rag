@@ -28,3 +28,10 @@ docling_models: .data/models/docling/
 # Docling's output, one <sha256 of the PDF>.json.gz per document, so later
 # stages can run again without parsing. Never inside archive_root.
 parsed_root: .data/parsed/
+
+# Public benchmark data that `financial-rag benchmarks download` saves, one
+# folder per dataset. Never inside archive_root.
+benchmarks_root: .data/benchmarks/
+
+# Evaluation reports, such as `financial-rag benchmarks report`'s benchmarks.md.
+eval_root: .data/eval/

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from pydantic import SecretStr
 from typer.testing import CliRunner
@@ -114,6 +115,61 @@ def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
         "1 registered, 7 unchanged, 0 moved, 0 restored, 0 superseded, "
         "1 missing, 0 duplicates, 1 hashed\n"
     )
+
+
+def test_benchmarks_download_uses_benchmarks_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roots: list[Path] = []
+
+    def fake_download(root: Path, client: httpx.Client) -> None:
+        roots.append(root)
+
+    monkeypatch.setattr(cli, "download", fake_download)
+    result = runner.invoke(cli.app, ["benchmarks", "download"])
+
+    assert result.exit_code == 0
+    assert roots == [Path(".data/benchmarks")]
+
+
+def test_benchmarks_count_prints_each_benchmark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_document_hashes(settings: Settings) -> set[str]:
+        return {"a" * 64, "b" * 64}
+
+    def fake_counts(root: Path, hashes: set[str]) -> tuple[dict[str, int], int]:
+        assert root == Path(".data/benchmarks")
+        assert hashes == {"a" * 64, "b" * 64}
+        return {"finqa": 2, "tatdqa": 1, "financebench": 0, "parsebench": 0}, 0
+
+    monkeypatch.setattr(cli, "_document_hashes", fake_document_hashes)
+    monkeypatch.setattr(cli, "benchmark_counts", fake_counts)
+    result = runner.invoke(cli.app, ["benchmarks", "count"])
+
+    assert result.exit_code == 0
+    assert result.stdout == (
+        "Database test-db: 2 documents\n"
+        "finqa: 2\ntatdqa: 1\nfinancebench: 0\nparsebench: 0\n"
+        "in no benchmark: 0\n"
+    )
+
+
+def test_benchmarks_report_without_downloaded_data(tmp_path: Path) -> None:
+    # The working directory is an empty tmp_path, so benchmarks_root doesn't exist.
+    result = runner.invoke(cli.app, ["benchmarks", "report"])
+
+    assert result.exit_code == 1
+    assert "Benchmark data error" in result.stderr
+    assert not (tmp_path / ".data").exists()
+
+
+def test_jobs_import_without_job_files(tmp_path: Path) -> None:
+    result = runner.invoke(cli.app, ["jobs", "import", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "Job error" in result.stderr
+    assert "job.json" in result.stderr
 
 
 @pytest.fixture
