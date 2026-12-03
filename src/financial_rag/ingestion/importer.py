@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from financial_rag.ingestion.documents import (
     SUPERSEDED,
     file_sha256,
 )
+from financial_rag.ingestion.metadata import DocumentMetadata, company_ids
 from financial_rag.ingestion.queue import enqueue
 
 logger = logging.getLogger(__name__)
@@ -70,16 +72,30 @@ class ImportResult:
     duplicates: int = 0
     # Files read in full; the others kept their stored hash.
     hashed: int = 0
+    # Documents whose company, title and report year were set from the metadata.
+    with_metadata: int = 0
+    # Metadata rows whose file_path is no PDF under root.
+    metadata_rows_without_file: int = 0
 
 
-async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
+async def import_archive(
+    session: AsyncSession,
+    root: Path,
+    metadata: Mapping[str, DocumentMetadata] | None = None,
+) -> ImportResult:
     """Bring documents in line with the PDFs under root; never commits.
 
     A document is its content (the hash): it follows its file when the file
     moves, and a path with new content gets a new document. Every rule looks at
     the whole scan, so the order in which files are found doesn't matter. Each
     new or restored document gets a job, in the same transaction.
+
+    metadata maps file paths to the metadata of the PDF there. It is saved in
+    the same transaction, before the jobs, so no job sees a document without
+    it. A document without a row keeps what it has. Raises ValueError, before
+    anything is flushed, if rows for files with the same content disagree.
     """
+    metadata = metadata or {}
     files = await asyncio.to_thread(scan_archive, root)
     documents = list(await session.scalars(select(Document)))
     by_hash = {document.sha256: document for document in documents}
@@ -107,6 +123,30 @@ async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
     for path in sorted(hashes):
         paths_by_hash[hashes[path]].append(path)
 
+    # Metadata for each content, from the rows of all its paths.
+    rows_by_hash: dict[str, DocumentMetadata] = {}
+    conflicts: list[str] = []
+    for sha256, paths in paths_by_hash.items():
+        rows = {metadata[path] for path in paths if path in metadata}
+        if len(rows) > 1:
+            conflicts.append(", ".join(path for path in paths if path in metadata))
+        elif rows:
+            rows_by_hash[sha256] = rows.pop()
+    if conflicts:
+        raise ValueError(
+            "different metadata for files with the same content:\n"
+            + "\n".join(conflicts)
+        )
+    without_file = sorted(metadata.keys() - files.keys())
+    if without_file:
+        logger.warning(
+            "No PDF for %d metadata rows: %s",
+            len(without_file),
+            ", ".join(without_file),
+        )
+        counts["metadata_rows_without_file"] = len(without_file)
+    ids = await company_ids(session, {row.company for row in rows_by_hash.values()})
+
     # Content on disk.
     for sha256, paths in paths_by_hash.items():
         document = by_hash.get(sha256)
@@ -128,6 +168,11 @@ async def import_archive(session: AsyncSession, root: Path) -> ImportResult:
             document.file_path = paths[0]
         info = files[document.file_path]
         document.file_size, document.file_mtime = info.size, info.mtime
+        row = rows_by_hash.get(sha256)
+        if row is not None:
+            document.company_id = ids[row.company]
+            document.title, document.report_year = row.title, row.report_year
+            counts["with_metadata"] += 1
         if len(paths) > 1:
             skipped = [path for path in paths if path != document.file_path]
             logger.warning(

@@ -33,7 +33,8 @@ uv run financial-rag benchmarks download
 ├── finqa/dataset/{train,dev,test}.json                    FinQA's labels
 ├── financebench/                                          questions, data/ (document list) and pdfs/
 ├── parsebench-2/                                          tables/ and financial_tables/: a PDF and a .test.json per page
-└── finqa.sha256, tatdqa.sha256, financebench.sha256, parsebench2.sha256
+├── finqa.sha256, tatdqa.sha256, financebench.sha256, parsebench2.sha256
+└── finqa.metadata.csv, tatdqa.metadata.csv, financebench.metadata.csv   from `benchmarks metadata`
 ```
 
 The `.sha256` files list each PDF's SHA-256, taken from the pinned commit. To check the files on disk (about 4 minutes):
@@ -111,16 +112,30 @@ Each dataset has its own database, so its pages never mix with other documents. 
 
 ```bash
 make up    # or only: docker compose up -d --wait postgres
+uv run financial-rag benchmarks metadata  # once after a download: the three metadata CSVs
 export CONFIG_FILE=conf/config.yaml:conf/eval/finqa.yaml
 uv run financial-rag db create            # Compose creates only the normal database
 uv run financial-rag db upgrade
-uv run financial-rag import
+uv run financial-rag import --metadata .data/benchmarks/finqa.metadata.csv
 uv run financial-rag benchmarks count     # finqa: 2,789 (and tatdqa: 1, the shared page)
 unset CONFIG_FILE
 uv run financial-rag benchmarks count     # the normal database: 0 for every benchmark
 ```
 
 `benchmarks count` counts a database's documents in each benchmark by SHA-256, and those in none.
+
+### Document metadata
+
+`financial-rag benchmarks metadata` writes one documents CSV per dataset (`file_path`, `company`, `title`, `report_year`), with paths relative to the dataset's `archive_root`. `import --metadata` saves it in the import transaction, so a database imported earlier only gets its metadata; its files aren't read again unless they changed.
+
+| Dataset | Rows | Companies | `company` | `title` | `report_year` | Documents without a company |
+| --- | ---: | ---: | --- | --- | --- | ---: |
+| finqa | 2,789 | 136 | T²-RAGBench's `company_name`, such as "Visa Inc." | none | T²-RAGBench's `report_year` | 0 |
+| tatdqa | 2,723 paths of 2,360 contents | 173 | T²-RAGBench's `company_name`, a slug such as `accenture-plc` | none | T²-RAGBench's `report_year` | 26: PDFs no question uses |
+| financebench | 103 | 38 | FinanceBench's `company` | the document name, such as `3M_2023Q2_10Q` | `doc_period` | 0 |
+
+- **Names as the datasets write them.** The company lookup compares names without case and punctuation, so TAT-DQA's slugs aren't rewritten; a rewrite would invent names ("Nextdc Ltd" for NEXTDC).
+- **No aliases, so no companies CSV.** The datasets give none, only FinQA's tickers. In the 883 FinQA dev questions, a ticker finds the right company where its name doesn't in 4, another company's ticker appears in 6 (`D`, `L`, `C`, `GS`), and Kellogg's `K` would match every "10-K".
 
 ParseBench-2 has no database: the parser evaluation (step 12) reads its PDFs directly.
 
@@ -164,6 +179,35 @@ Docling 2.148.0, OCR off:
 - **Table structure:** `tables` 0.618 and `financial_tables` 0.631. The 5 `tables` pages without text score 0.
 - **Values:** 4,379 of 4,445 FinQA numbers are in place (98.5%), 49 are in rows whose label we don't find, and 10 aren't compared. Most misses are Docling's: two columns in one cell, all row labels in one cell, labels split over two rows.
 - **Merges:** 6 merges at the 50 labelled breaks, 1 right and 5 wrong, and no continuation missed, but only 1 labelled break continues. The wrong merges join a table with headings of its own, for another date or "As of" instead of "Year Ended". The merge rules stay as they are; step 29 tests whether a decision model can find such headings.
+
+## Company lookup
+
+The lookup (`src/financial_rag/query/companies.py`) turns the companies a question names into ids, by code. Each dataset is measured in its own database, after its import with `--metadata`:
+
+```bash
+make up    # or only: docker compose up -d --wait postgres
+for d in finqa tatdqa financebench; do
+  CONFIG_FILE=conf/config.yaml:conf/eval/$d.yaml uv run financial-rag eval companies $d
+done
+```
+
+- **The right company** is the one stored for the question's PDF, so the metadata import is checked too.
+- **Outcomes:** right, wrong (one other company), several with or without the right one (several companies found, or several near misses offered as candidates), and none (search would cover all documents). Matches by trigram similarity are counted on their own line.
+- **Files** in `.data/eval/<dataset>/`: `companies_<split>.md`, the report with up to 10 examples per outcome other than right, and `companies_<split>.jsonl`, one result per question.
+- **Dev by default.** `--split test` is run once, at the end of the evaluation steps; every choice is made on dev.
+- **The wrong database** stops the command before the first lookup, for example `Database eval_tatdqa: 883 of 883 questions have no document with a company in this database`.
+
+### What it shows today
+
+| Dev | Right | Wrong | Several | None |
+| --- | ---: | ---: | ---: | ---: |
+| FinQA (883) | 93.2% | 0 | 0 | 6.8% |
+| TAT-DQA (1,142) | 86.0% | 1 | 3 | 13.7% |
+| FinanceBench (70) | 87.1% | 0 | 0 | 12.9% |
+
+- **None** is mostly questions that name no company ("What is the average of Revenues…"), many of them in TAT-DQA; then subsidiaries (Robert Mondavi for Constellation Brands), former names (Zimmer Holdings) and short forms (JPM, MGM).
+- **Wrong and several** in TAT-DQA come from `square-inc`, whose name without its legal form matches "square metre" and "Barton Square", and from a question that names Micron and Intel on purpose.
+- **Trigram similarity** found one company, through a typo: "STMicrroelectronics".
 
 ## Jobs on a GPU cluster
 

@@ -16,6 +16,8 @@ from huggingface_hub import list_repo_tree, snapshot_download
 from huggingface_hub.hf_api import RepoFile
 from pydantic import BaseModel, ConfigDict, Field
 
+from financial_rag.ingestion.metadata import DocumentMetadata
+
 
 @dataclass(frozen=True)
 class HfDataset:
@@ -94,6 +96,13 @@ HASH_LISTS = {
     "financebench": "financebench/pdfs/",
     "parsebench2": "parsebench-2/",
 }
+
+# The datasets with an evaluation database, so each gets a documents CSV.
+METADATA_DATASETS: tuple[Literal["finqa", "tatdqa", "financebench"], ...] = (
+    "finqa",
+    "tatdqa",
+    "financebench",
+)
 
 SPLITS = ("train", "dev", "test")
 T2_FOLDERS = {"finqa": "FinQA", "tatdqa": "TAT-DQA"}
@@ -599,6 +608,58 @@ def load_financebench_questions(root: Path, splits_file: Path) -> list[Question]
         )
         for row in rows
     ]
+
+
+def benchmark_metadata(
+    root: Path, name: Literal["finqa", "tatdqa", "financebench"]
+) -> dict[str, DocumentMetadata]:
+    """The rows of the dataset's documents CSV, for `import --metadata`.
+
+    Paths are relative to the dataset's folder in HASH_LISTS, the archive_root
+    of its config file. FinQA and TAT-DQA: one row per PDF a question uses, with
+    T²-RAGBench's company and report year; they have no title. FinanceBench:
+    one row per downloaded PDF, from its document list, titled with its document
+    name. Raises if two rows for one PDF disagree or a PDF isn't in the hash list.
+    """
+    folder = HASH_LISTS[name]
+    hashes = read_hashes(root, name)
+    found: list[tuple[str, DocumentMetadata]] = []
+    problems: set[str] = set()
+    if name == "financebench":
+        documents = {
+            document["doc_name"]: document
+            for document in read_jsonl(
+                root / FINANCEBENCH.folder / FINANCEBENCH_DOCUMENTS
+            )
+        }
+        for pdf in hashes:
+            document = documents.get(PurePosixPath(pdf).stem)
+            if document is None:
+                problems.add(f"{pdf}: not in {FINANCEBENCH_DOCUMENTS}")
+                continue
+            metadata = DocumentMetadata(
+                company=document["company"],
+                title=document["doc_name"],
+                report_year=document["doc_period"],
+            )
+            found.append((pdf, metadata))
+    else:
+        for split in SPLITS:
+            for row in read_jsonl(root / folder / split / "metadata.jsonl"):
+                metadata = DocumentMetadata(
+                    company=row["company_name"], report_year=row["report_year"]
+                )
+                found.append((f"{folder}{split}/{row['file_name']}", metadata))
+
+    rows: dict[str, DocumentMetadata] = {}
+    for pdf, metadata in found:
+        if pdf not in hashes:
+            problems.add(f"{pdf}: not in {name}.sha256")
+        elif rows.setdefault(pdf, metadata) != metadata:
+            problems.add(f"{pdf}: questions give different metadata")
+    if problems:
+        raise ValueError(f"No metadata for {name}:\n" + "\n".join(sorted(problems)))
+    return {pdf.removeprefix(folder): metadata for pdf, metadata in rows.items()}
 
 
 def benchmark_counts(

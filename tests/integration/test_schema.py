@@ -19,6 +19,7 @@ from financial_rag.db.models import (
     Base,
     Chunk,
     Company,
+    CompanyAlias,
     DocTable,
     Document,
     Fact,
@@ -29,6 +30,7 @@ pytestmark = pytest.mark.integration
 
 TABLES = {
     "companies",
+    "company_aliases",
     "documents",
     "doc_tables",
     "concepts",
@@ -103,7 +105,6 @@ def test_upgrade_creates_schema(migrated: Settings) -> None:
     )
 
     indexes = run_sync(migrated, index_definitions)
-    assert "USING gin (name gin_trgm_ops)" in indexes["ix_companies_name_trgm"]
     assert "(concept_id, period_end)" in indexes["ix_facts_concept_id_period_end"]
 
 
@@ -131,6 +132,7 @@ async def round_trip(settings: Settings) -> None:
         company = Company(name="Muster AG")
         session.add(company)
         await session.flush()
+        session.add(CompanyAlias(company_id=company.id, alias="Muster"))
         document = Document(
             sha256="0" * 64,
             file_path="muster/2023.pdf",
@@ -138,6 +140,8 @@ async def round_trip(settings: Settings) -> None:
             file_mtime=datetime(2026, 11, 6, 17, 48, 1, 123456, tzinfo=UTC),
             status="registered",
             company_id=company.id,
+            title="Bilanz per 31. Dezember 2023",
+            report_year=2023,
         )
         session.add(document)
         await session.flush()
@@ -173,8 +177,7 @@ async def round_trip(settings: Settings) -> None:
         )
 
     async with sessions.begin() as session:
-        # The server default '{}' arrives as an empty list.
-        assert await session.scalar(select(Company.aliases)) == []
+        assert await session.scalar(select(Document.report_year)) == 2023
         stored = await session.scalar(select(Chunk.embedding))
         assert stored is not None
         assert [float(x) for x in stored] == pytest.approx(embedding)
@@ -187,8 +190,57 @@ async def round_trip(settings: Settings) -> None:
             count = await session.scalar(select(func.count()).select_from(model))
             assert count == 0, model.__tablename__
 
+        await session.execute(delete(Company).where(Company.id == company.id))
+
+    async with sessions.begin() as session:
+        assert await session.scalar(select(func.count(CompanyAlias.alias))) == 0
+
     await engine.dispose()
 
 
 def test_round_trip_with_vector_and_cascade(migrated: Settings) -> None:
     asyncio.run(round_trip(migrated))
+
+
+def test_aliases_move_between_array_and_table(settings: Settings) -> None:
+    """The migration that adds company_aliases keeps aliases in both directions."""
+    config = alembic_config(settings)
+    before, after = "8b24d15e1f92", "66e21fb81394"
+    command.upgrade(config, before)
+
+    def insert(connection: Connection) -> None:
+        connection.execute(
+            text(
+                "INSERT INTO companies (name, aliases)"
+                " VALUES ('Muster AG', '{Muster,Muster,MAG}'), ('Leer AG', '{}')"
+            )
+        )
+        connection.commit()
+
+    def aliases(connection: Connection) -> list[Any]:
+        rows = connection.execute(
+            text(
+                "SELECT name, alias FROM company_aliases"
+                " JOIN companies ON companies.id = company_id ORDER BY alias"
+            )
+        )
+        return [tuple(row) for row in rows]
+
+    def arrays(connection: Connection) -> dict[str, list[str]]:
+        rows = connection.execute(text("SELECT name, aliases FROM companies"))
+        return {name: names for name, names in rows}
+
+    try:
+        run_sync(settings, insert)
+        command.upgrade(config, after)
+        assert run_sync(settings, aliases) == [
+            ("Muster AG", "MAG"),
+            ("Muster AG", "Muster"),
+        ]
+        command.downgrade(config, before)
+        assert run_sync(settings, arrays) == {
+            "Muster AG": ["MAG", "Muster"],
+            "Leer AG": [],
+        }
+    finally:
+        command.downgrade(config, "base")

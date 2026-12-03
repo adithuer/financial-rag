@@ -16,7 +16,7 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Output size of BAAI/bge-m3 (compose.yaml). Another model needs a migration.
@@ -40,21 +40,26 @@ class Base(DeclarativeBase):
 
 class Company(Base):
     __tablename__ = "companies"
-    __table_args__ = (
-        # Fuzzy name lookup (steps 12 and 18); needs the pg_trgm extension.
-        Index(
-            "ix_companies_name_trgm",
-            "name",
-            postgresql_using="gin",
-            postgresql_ops={"name": "gin_trgm_ops"},
-        ),
-    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    name: Mapped[str]
-    aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    # Unique: the metadata CSV names companies by their name.
+    name: Mapped[str] = mapped_column(unique=True)
     # Only month and day are used; empty until known.
     fiscal_year_end: Mapped[date | None]
+
+
+class CompanyAlias(Base):
+    """Another name the company lookup finds a company by; its own name isn't repeated.
+
+    Two companies may share an alias: the lookup then returns both as candidates.
+    """
+
+    __tablename__ = "company_aliases"
+
+    company_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True
+    )
+    alias: Mapped[str] = mapped_column(primary_key=True)
 
 
 class Document(Base):
@@ -71,11 +76,15 @@ class Document(Base):
     status: Mapped[str]
     # Why processing failed after its last retry; set together with "failed".
     error: Mapped[str | None]
-    # Filled by extraction, after the importer has created the row.
-    doc_type: Mapped[str | None]
+    # From the metadata CSV, saved in the import transaction (step 13); empty
+    # for documents without a row in it.
     company_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("companies.id"), index=True
     )
+    title: Mapped[str | None]
+    report_year: Mapped[int | None]
+    # Filled by extraction, after the importer has created the row.
+    doc_type: Mapped[str | None]
     report_date: Mapped[date | None]
     scope: Mapped[str | None]
     language: Mapped[str | None]

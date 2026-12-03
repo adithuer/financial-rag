@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 import typer
@@ -25,8 +25,11 @@ from financial_rag.db.session import (
 from financial_rag.evaluation.benchmark_report import benchmark_report, summary
 from financial_rag.evaluation.benchmarks import (
     FINANCEBENCH_SPLITS,
+    METADATA_DATASETS,
     PAGE_BREAKS,
+    Question,
     benchmark_counts,
+    benchmark_metadata,
     download,
     finqa_mismatches,
     load_financebench_questions,
@@ -36,6 +39,12 @@ from financial_rag.evaluation.benchmarks import (
     load_t2_questions,
     read_hashes,
 )
+from financial_rag.evaluation.companies import (
+    CompanyResult,
+    companies_report,
+    evaluate_companies,
+)
+from financial_rag.evaluation.companies import summary as companies_summary
 from financial_rag.evaluation.jobs import (
     closed_book_bodies,
     export_job,
@@ -43,6 +52,16 @@ from financial_rag.evaluation.jobs import (
     run_job,
 )
 from financial_rag.ingestion.importer import ImportResult, import_archive
+from financial_rag.ingestion.metadata import (
+    CompaniesResult,
+    CompanyAliases,
+    DocumentMetadata,
+    count_without_company,
+    load_companies,
+    read_companies,
+    read_metadata,
+    write_metadata,
+)
 from financial_rag.ingestion.queue import run_worker
 from financial_rag.ingestion.reference import (
     LoadResult,
@@ -58,6 +77,8 @@ db_app = typer.Typer(no_args_is_help=True, help="Database migrations (Alembic)."
 app.add_typer(db_app, name="db")
 reference_app = typer.Typer(no_args_is_help=True, help="Reference data: concepts.")
 app.add_typer(reference_app, name="reference")
+companies_app = typer.Typer(no_args_is_help=True, help="Companies and their aliases.")
+app.add_typer(companies_app, name="companies")
 benchmarks_app = typer.Typer(
     no_args_is_help=True, help="Public benchmark data for evaluation."
 )
@@ -155,26 +176,83 @@ def reference_load(
     )
 
 
-async def _import_archive(settings: Settings) -> ImportResult:
+async def _import_archive(
+    settings: Settings, metadata: dict[str, DocumentMetadata] | None
+) -> tuple[ImportResult, int]:
+    """The import's counts, and how many documents then have no company."""
     engine = create_engine(settings)
     try:
         # One transaction: committed on success, rolled back on any error.
         async with create_sessionmaker(engine).begin() as session:
-            return await import_archive(session, settings.archive_root)
+            result = await import_archive(session, settings.archive_root, metadata)
+            return result, await count_without_company(session)
     finally:
         await engine.dispose()
 
 
 @app.command("import")
-def import_command(ctx: typer.Context) -> None:
+def import_command(
+    ctx: typer.Context,
+    metadata_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--metadata", help="CSV with each PDF's company, title and report year."
+        ),
+    ] = None,
+) -> None:
     """Register the PDFs under archive_root, read only; safe to run again."""
     try:
-        result = asyncio.run(_import_archive(ctx.obj))
+        # Read and checked in full before the database is touched.
+        metadata = read_metadata(metadata_file) if metadata_file else None
+    except (OSError, ValueError) as error:
+        typer.echo(f"Metadata error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    try:
+        result, without_company = asyncio.run(_import_archive(ctx.obj, metadata))
     except OSError as error:
         # Missing folder, not a folder, or no permission to read it.
         typer.echo(f"Archive error: {error}", err=True)
         raise typer.Exit(code=1) from None
-    typer.echo(", ".join(f"{n} {name}" for name, n in asdict(result).items()))
+    except ValueError as error:
+        # Rows that disagree for files with the same content.
+        typer.echo(f"Metadata error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(
+        ", ".join(f"{n} {name.replace('_', ' ')}" for name, n in asdict(result).items())
+    )
+    typer.echo(f"Documents without a company: {without_company}")
+
+
+async def _load_companies(
+    settings: Settings, entries: dict[str, CompanyAliases]
+) -> CompaniesResult:
+    engine = create_engine(settings)
+    try:
+        # One transaction: committed on success, rolled back on any error.
+        async with create_sessionmaker(engine).begin() as session:
+            return await load_companies(session, entries)
+    finally:
+        await engine.dispose()
+
+
+@companies_app.command("load")
+def companies_load(
+    ctx: typer.Context,
+    file: Annotated[Path, typer.Argument(help="CSV with each company's aliases.")],
+) -> None:
+    """Set the aliases of the companies the file lists, creating missing ones; safe
+    to run again."""
+    try:
+        # Read and checked in full before the database is touched.
+        entries = read_companies(file)
+    except (OSError, ValueError) as error:
+        typer.echo(f"Companies error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    result = asyncio.run(_load_companies(ctx.obj, entries))
+    typer.echo(
+        f"{result.companies} companies ({result.created} created), "
+        f"{result.aliases_added} aliases added, {result.aliases_removed} removed"
+    )
 
 
 @benchmarks_app.command("download")
@@ -211,6 +289,25 @@ def benchmarks_report(ctx: typer.Context) -> None:
     for name, dataset_questions in questions.items():
         typer.echo(summary(name, dataset_questions))
     typer.echo(f"Report: {file}")
+
+
+@benchmarks_app.command("metadata")
+def benchmarks_metadata(ctx: typer.Context) -> None:
+    """Write each dataset's documents CSV for `import --metadata`, as
+    <dataset>.metadata.csv in benchmarks_root."""
+    settings: Settings = ctx.obj
+    root = settings.benchmarks_root
+    for name in METADATA_DATASETS:
+        try:
+            rows = benchmark_metadata(root, name)
+        except (OSError, ValueError) as error:
+            # A file missing before the download, or rows that disagree.
+            typer.echo(f"Benchmark data error: {error}", err=True)
+            raise typer.Exit(code=1) from None
+        file = root / f"{name}.metadata.csv"
+        write_metadata(file, rows)
+        companies = len({row.company for row in rows.values()})
+        typer.echo(f"{file}: {len(rows):,} PDFs, {companies:,} companies")
 
 
 async def _document_hashes(settings: Settings) -> set[str]:
@@ -369,6 +466,57 @@ def eval_parser(ctx: typer.Context) -> None:
     _write_jsonl(folder / "parser_breaks.jsonl", merges)
     report = settings.eval_root / "parser.md"
     report.write_text(parser_report(results, finqa, merges, ocr), encoding="utf-8")
+    typer.echo(f"Report: {report}")
+
+
+async def _evaluate_companies(
+    settings: Settings, questions: list[Question]
+) -> list[CompanyResult]:
+    engine = create_engine(settings)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            return await evaluate_companies(session, questions)
+    finally:
+        await engine.dispose()
+
+
+@eval_app.command("companies")
+def eval_companies(
+    ctx: typer.Context,
+    dataset: Annotated[
+        Literal["finqa", "tatdqa", "financebench"],
+        typer.Argument(help="Whose questions; run with its conf/eval config file."),
+    ],
+    split: Annotated[
+        Literal["dev", "test"],
+        typer.Option(help="Test only once, at the end of the evaluation steps."),
+    ] = "dev",
+) -> None:
+    """Score the company lookup on a split's questions, in the configured database;
+    writes eval_root/<dataset>/companies_<split>.md and .jsonl."""
+    settings: Settings = ctx.obj
+    root = settings.benchmarks_root
+    try:
+        questions = (
+            load_financebench_questions(root, FINANCEBENCH_SPLITS)
+            if dataset == "financebench"
+            else load_t2_questions(root, dataset)
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(f"Benchmark data error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    selected = [question for question in questions if question.split == split]
+    try:
+        results = asyncio.run(_evaluate_companies(settings, selected))
+    except ValueError as error:
+        # Usually another dataset's database: check CONFIG_FILE.
+        typer.echo(f"Database {settings.postgres_db}: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    folder = settings.eval_root / dataset
+    _write_jsonl(folder / f"companies_{split}.jsonl", results)
+    report = folder / f"companies_{split}.md"
+    report.write_text(companies_report(dataset, split, results), encoding="utf-8")
+    typer.echo(f"{dataset} {split}: {companies_summary(results)}")
     typer.echo(f"Report: {report}")
 
 

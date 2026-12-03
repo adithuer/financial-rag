@@ -2,7 +2,9 @@
 
 Each tests/fixtures/source/<name>.yaml becomes tests/fixtures/pdfs/<name>.pdf and
 tests/fixtures/expected/<name>.json, so the expected facts match the PDF by
-construction. The data is checked first; if any fixture contradicts itself or
+construction. Each fixture with a company also gets a row in
+tests/fixtures/metadata.csv, the CSV `financial-rag import --metadata` reads.
+The data is checked first; if any fixture contradicts itself or
 another one, nothing is written. Run it with `make fixtures`, which adds the
 `fixtures` dependency group (WeasyPrint).
 """
@@ -21,12 +23,14 @@ import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
 from weasyprint import HTML
 
+from financial_rag.ingestion.metadata import DocumentMetadata, write_metadata
 from financial_rag.ingestion.reference import read_concepts
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tests" / "fixtures" / "source"
 PDFS = ROOT / "tests" / "fixtures" / "pdfs"
 EXPECTED = ROOT / "tests" / "fixtures" / "expected"
+METADATA = ROOT / "tests" / "fixtures" / "metadata.csv"
 CONCEPTS = ROOT / "reference_data" / "concepts.yaml"
 
 # The two roots of the concept tree; the balance check compares them.
@@ -444,6 +448,20 @@ def main() -> None:
         )
         facts = sum(len(table["facts"]) for table in result["tables"])
         print(f"{pdf.relative_to(ROOT)}: {len(document.pages)} page(s), {facts} facts")
+
+    write_metadata(
+        METADATA,
+        {
+            f"{name}.pdf": DocumentMetadata(
+                company=fixture.company,
+                title=fixture.title,
+                report_year=fixture.report_date.year if fixture.report_date else None,
+            )
+            for name, fixture in fixtures.items()
+            if fixture.company is not None
+        },
+    )
+    print(f"{METADATA.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

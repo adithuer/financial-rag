@@ -33,6 +33,7 @@ from financial_rag.evaluation.benchmarks import (
     TablePage,
     TableRow,
     benchmark_counts,
+    benchmark_metadata,
     download,
     download_github,
     download_hf,
@@ -47,6 +48,7 @@ from financial_rag.evaluation.benchmarks import (
     load_t2_questions,
     write_hash_lists,
 )
+from financial_rag.ingestion.metadata import DocumentMetadata
 
 
 def dataset(repo_id: str) -> HfDataset:
@@ -408,6 +410,7 @@ def t2_row(number: int, file_name: str, answer: str = "") -> dict[str, Any]:
         "file_name": f"pdf/{file_name}",
         "company_name": "Visa Inc.",
         "company_symbol": "V",
+        "report_year": 2008,
     }
 
 
@@ -865,3 +868,115 @@ def test_benchmark_counts(tmp_path: Path) -> None:
         {"finqa": 1, "tatdqa": 2, "financebench": 0, "parsebench2": 0},
         1,
     )
+
+
+def write_t2_metadata(
+    root: Path, folder: str, rows_by_split: dict[str, list[dict[str, Any]]]
+) -> None:
+    """T²-RAGBench's metadata.jsonl for every split, empty where not given."""
+    for split in SPLITS:
+        path = root / "t2-ragbench" / "data" / folder / split / "metadata.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(jsonl(rows_by_split.get(split, [])))
+
+
+def test_benchmark_metadata_has_a_row_per_pdf_of_every_split(tmp_path: Path) -> None:
+    write_t2_metadata(
+        tmp_path,
+        "FinQA",
+        {
+            # Two questions on the same page give one row.
+            "train": [t2_row(1, "V/2008/page_1.pdf"), t2_row(2, "V/2008/page_1.pdf")],
+            "dev": [t2_row(3, "V/2009/page_2.pdf") | {"report_year": 2009}],
+        },
+    )
+    folder = "t2-ragbench/data/FinQA/"
+    write_hash_lists(
+        tmp_path,
+        {
+            f"{folder}train/pdf/V/2008/page_1.pdf": "1" * 64,
+            f"{folder}dev/pdf/V/2009/page_2.pdf": "2" * 64,
+            # A PDF no question uses gets no row.
+            f"{folder}test/pdf/V/2010/page_3.pdf": "3" * 64,
+        },
+    )
+
+    assert benchmark_metadata(tmp_path, "finqa") == {
+        "train/pdf/V/2008/page_1.pdf": DocumentMetadata(
+            company="Visa Inc.", report_year=2008
+        ),
+        "dev/pdf/V/2009/page_2.pdf": DocumentMetadata(
+            company="Visa Inc.", report_year=2009
+        ),
+    }
+
+
+def test_tat_dqa_report_year_text_becomes_a_number(tmp_path: Path) -> None:
+    row = {
+        "file_name": "raw/abc.pdf",
+        "company_name": "accenture-plc",
+        "report_year": "2019",
+    }
+    write_t2_metadata(tmp_path, "TAT-DQA", {"dev": [row]})
+    write_hash_lists(tmp_path, {"t2-ragbench/data/TAT-DQA/dev/raw/abc.pdf": "1" * 64})
+
+    assert benchmark_metadata(tmp_path, "tatdqa") == {
+        "dev/raw/abc.pdf": DocumentMetadata(company="accenture-plc", report_year=2019)
+    }
+
+
+def test_benchmark_metadata_names_every_problem(tmp_path: Path) -> None:
+    write_t2_metadata(
+        tmp_path,
+        "FinQA",
+        {
+            "dev": [
+                t2_row(1, "V/2008/page_1.pdf"),
+                t2_row(2, "V/2008/page_1.pdf") | {"company_name": "Visa"},
+                t2_row(3, "V/2008/page_2.pdf"),
+            ]
+        },
+    )
+    write_hash_lists(
+        tmp_path, {"t2-ragbench/data/FinQA/dev/pdf/V/2008/page_1.pdf": "1" * 64}
+    )
+
+    with pytest.raises(ValueError) as error:
+        benchmark_metadata(tmp_path, "finqa")
+    assert str(error.value) == (
+        "No metadata for finqa:\n"
+        "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_1.pdf: "
+        "questions give different metadata\n"
+        "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_2.pdf: not in finqa.sha256"
+    )
+
+
+def test_financebench_metadata_comes_from_its_document_list(tmp_path: Path) -> None:
+    documents = [
+        {"doc_name": name, "company": "3M", "doc_type": kind, "doc_period": year}
+        for name, kind, year in [
+            ("3M_2018_10K", "10k", 2018),
+            ("3M_2023Q2_10Q", "10q", 2023),
+            # Not downloaded, so no row.
+            ("3M_2015_10K", "10k", 2015),
+        ]
+    ]
+    file = tmp_path / FINANCEBENCH.folder / FINANCEBENCH_DOCUMENTS
+    file.parent.mkdir(parents=True)
+    file.write_bytes(jsonl(documents))
+    write_hash_lists(
+        tmp_path,
+        {
+            "financebench/pdfs/3M_2018_10K.pdf": "1" * 64,
+            "financebench/pdfs/3M_2023Q2_10Q.pdf": "2" * 64,
+        },
+    )
+
+    assert benchmark_metadata(tmp_path, "financebench") == {
+        "3M_2018_10K.pdf": DocumentMetadata(
+            company="3M", title="3M_2018_10K", report_year=2018
+        ),
+        "3M_2023Q2_10Q.pdf": DocumentMetadata(
+            company="3M", title="3M_2023Q2_10Q", report_year=2023
+        ),
+    }

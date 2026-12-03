@@ -8,7 +8,14 @@ from typer.testing import CliRunner
 
 from financial_rag import cli
 from financial_rag.config import Settings
+from financial_rag.evaluation.benchmarks import Question
+from financial_rag.evaluation.companies import CompanyResult
 from financial_rag.ingestion.importer import ImportResult
+from financial_rag.ingestion.metadata import (
+    CompaniesResult,
+    CompanyAliases,
+    DocumentMetadata,
+)
 from financial_rag.ingestion.parsing import parser as parser_module
 from financial_rag.ingestion.reference import LoadResult
 
@@ -103,9 +110,12 @@ def test_reference_load_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_import(settings: Settings) -> ImportResult:
+    async def fake_import(
+        settings: Settings, metadata: dict[str, DocumentMetadata] | None
+    ) -> tuple[ImportResult, int]:
         assert settings.archive_root == Path(".data/archive")
-        return ImportResult(registered=1, unchanged=7, missing=1, hashed=1)
+        assert metadata is None
+        return ImportResult(registered=1, unchanged=7, missing=1, hashed=1), 8
 
     monkeypatch.setattr(cli, "_import_archive", fake_import)
     result = runner.invoke(cli.app, ["import"])
@@ -113,8 +123,57 @@ def test_import_prints_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0
     assert result.stdout == (
         "1 registered, 7 unchanged, 0 moved, 0 restored, 0 superseded, "
-        "1 missing, 0 duplicates, 1 hashed\n"
+        "1 missing, 0 duplicates, 1 hashed, 0 with metadata, "
+        "0 metadata rows without file\n"
+        "Documents without a company: 8\n"
     )
+
+
+def test_import_reads_the_metadata_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "metadata.csv"
+    file.write_text(
+        "file_path,company,title,report_year\na.pdf,Muster AG,,2024\n",
+        encoding="utf-8",
+    )
+
+    async def fake_import(
+        settings: Settings, metadata: dict[str, DocumentMetadata] | None
+    ) -> tuple[ImportResult, int]:
+        assert metadata == {
+            "a.pdf": DocumentMetadata(company="Muster AG", report_year=2024)
+        }
+        return ImportResult(registered=1, with_metadata=1), 0
+
+    monkeypatch.setattr(cli, "_import_archive", fake_import)
+    result = runner.invoke(cli.app, ["import", "--metadata", str(file)])
+
+    assert result.exit_code == 0
+    assert "1 with metadata" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "content", [None, "file_path,company\n"], ids=["missing file", "invalid file"]
+)
+def test_import_stops_on_a_bad_metadata_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str | None
+) -> None:
+    file = tmp_path / "metadata.csv"
+    if content is not None:
+        file.write_text(content, encoding="utf-8")
+
+    async def fake_import(
+        settings: Settings, metadata: dict[str, DocumentMetadata] | None
+    ) -> tuple[ImportResult, int]:
+        raise AssertionError("the import must not run")
+
+    monkeypatch.setattr(cli, "_import_archive", fake_import)
+    result = runner.invoke(cli.app, ["import", "--metadata", str(file)])
+
+    assert result.exit_code == 1
+    assert "Metadata error" in result.stderr
+    assert "metadata.csv" in result.stderr
 
 
 def test_benchmarks_download_uses_benchmarks_root(
@@ -228,6 +287,158 @@ def test_worker_command_does_not_start_without_its_models(
     assert result.exit_code == 1
     assert isinstance(result.exception, FileNotFoundError)
     assert ("run_worker", "test-db") not in worker_calls
+
+
+def test_companies_load_prints_counts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "companies.csv"
+    file.write_text("company,aliases\nMuster AG,Muster\n", encoding="utf-8")
+
+    async def fake_load(
+        settings: Settings, entries: dict[str, CompanyAliases]
+    ) -> CompaniesResult:
+        assert entries == {
+            "Muster AG": CompanyAliases(company="Muster AG", aliases=("Muster",))
+        }
+        return CompaniesResult(
+            companies=1, created=1, aliases_added=1, aliases_removed=0
+        )
+
+    monkeypatch.setattr(cli, "_load_companies", fake_load)
+    result = runner.invoke(cli.app, ["companies", "load", str(file)])
+
+    assert result.exit_code == 0
+    assert result.stdout == "1 companies (1 created), 1 aliases added, 0 removed\n"
+
+
+@pytest.mark.parametrize(
+    "content", [None, "company\n"], ids=["missing file", "invalid file"]
+)
+def test_companies_load_stops_on_a_bad_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str | None
+) -> None:
+    file = tmp_path / "companies.csv"
+    if content is not None:
+        file.write_text(content, encoding="utf-8")
+
+    async def fake_load(
+        settings: Settings, entries: dict[str, CompanyAliases]
+    ) -> CompaniesResult:
+        raise AssertionError("nothing must be loaded")
+
+    monkeypatch.setattr(cli, "_load_companies", fake_load)
+    result = runner.invoke(cli.app, ["companies", "load", str(file)])
+
+    assert result.exit_code == 1
+    assert "Companies error" in result.stderr
+    assert "companies.csv" in result.stderr
+
+
+def test_benchmarks_metadata_writes_one_file_per_dataset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / ".data" / "benchmarks"
+    root.mkdir(parents=True)
+
+    def fake_metadata(root: Path, name: str) -> dict[str, DocumentMetadata]:
+        return {f"{name}.pdf": DocumentMetadata(company=f"{name} Inc.")}
+
+    monkeypatch.setattr(cli, "benchmark_metadata", fake_metadata)
+    result = runner.invoke(cli.app, ["benchmarks", "metadata"])
+
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        f"{Path('.data/benchmarks') / name}.metadata.csv: 1 PDFs, 1 companies"
+        for name in ("finqa", "tatdqa", "financebench")
+    ]
+    assert (root / "tatdqa.metadata.csv").read_text(encoding="utf-8") == (
+        "file_path,company,title,report_year\ntatdqa.pdf,tatdqa Inc.,,\n"
+    )
+
+
+def test_benchmarks_metadata_before_the_download() -> None:
+    # The working directory is an empty tmp_path.
+    result = runner.invoke(cli.app, ["benchmarks", "metadata"])
+
+    assert result.exit_code == 1
+    assert "Benchmark data error" in result.stderr
+
+
+def fake_question(number: int, split: str) -> Question:
+    return Question(
+        id=f"finqa_{split}_{number}",
+        dataset="finqa",
+        split=split,
+        question=f"Question {number}?",
+        answer="1",
+        pdf=f"t2-ragbench/data/FinQA/{split}/pdf/{number}.pdf",
+        pdf_sha256=str(number) * 64,
+        company="Visa Inc.",
+        evidence=(),
+    )
+
+
+def test_eval_companies_writes_the_report_and_the_results(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    questions = [fake_question(1, "dev"), fake_question(2, "test")]
+    monkeypatch.setattr(cli, "load_t2_questions", lambda root, name: questions)
+
+    async def fake_evaluate(
+        settings: Settings, selected: list[Question]
+    ) -> list[CompanyResult]:
+        assert [question.id for question in selected] == ["finqa_dev_1"]
+        return [
+            CompanyResult(
+                id="finqa_dev_1",
+                question="Question 1?",
+                company="Visa Inc.",
+                kind="none",
+                matches=(),
+                outcome="none",
+                trigram=False,
+            )
+        ]
+
+    monkeypatch.setattr(cli, "_evaluate_companies", fake_evaluate)
+    result = runner.invoke(cli.app, ["eval", "companies", "finqa"])
+
+    assert result.exit_code == 0
+    folder = Path(".data/eval/finqa")
+    assert result.stdout == (
+        "finqa dev: 0 right, 0 wrong, 0 several, with the right one, "
+        "0 several, without the right one, 1 none\n"
+        f"Report: {folder / 'companies_dev.md'}\n"
+    )
+    assert (
+        (tmp_path / folder / "companies_dev.md")
+        .read_text()
+        .startswith("# Company lookup: finqa dev")
+    )
+    lines = (tmp_path / folder / "companies_dev.jsonl").read_text().splitlines()
+    assert [json.loads(line)["outcome"] for line in lines] == ["none"]
+
+
+def test_eval_companies_in_another_datasets_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        cli, "load_t2_questions", lambda root, name: [fake_question(1, "dev")]
+    )
+
+    async def fake_evaluate(
+        settings: Settings, selected: list[Question]
+    ) -> list[CompanyResult]:
+        raise ValueError("1 of 1 questions have no document with a company")
+
+    monkeypatch.setattr(cli, "_evaluate_companies", fake_evaluate)
+    result = runner.invoke(cli.app, ["eval", "companies", "finqa"])
+
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "Database test-db: 1 of 1 questions have no document with a company\n"
+    )
 
 
 def test_import_missing_archive() -> None:
