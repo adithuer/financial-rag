@@ -1,12 +1,13 @@
 import gzip
 import hashlib
 import itertools
+from importlib.resources import files
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
 from docling.datamodel.base_models import DocumentStream, InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.base import BoundingBox
 from docling_core.types.doc.common.content_layer import ContentLayer
@@ -34,17 +35,23 @@ MAX_HEADER_ROWS = 5
 
 
 class Parser:
-    def __init__(self, models: Path, parsed_root: Path) -> None:
+    def __init__(self, models: Path, parsed_root: Path, ocr: bool = False) -> None:
         """Load Docling's models from `models` (make models fills it), never online.
 
-        No OCR: the PDFs are digital, so the text comes from their text layer.
-        Docling's output is saved in `parsed_root`, named after the PDF's hash.
+        Without OCR, the text comes from the PDF's text layer. With OCR, Docling
+        also reads regions that have no PDF text, and whole pages whose text its
+        check finds broken, with the models RapidOCR's package ships.
+        Docling's output is saved in `parsed_root`, named after the PDF's hash;
+        with OCR as <hash>.ocr.json.gz, so the two outputs never mix.
         """
-        options = PdfPipelineOptions(artifacts_path=models, do_ocr=False)
+        options = PdfPipelineOptions(artifacts_path=models, do_ocr=ocr)
+        if ocr:
+            options.ocr_options = _rapidocr_options()
         self.converter = DocumentConverter(
             format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
         )
         self.parsed_root = parsed_root
+        self.suffix = ".ocr.json.gz" if ocr else ".json.gz"
 
     def load_models(self) -> None:
         """Load the models now, not at the first PDF; fails if they are missing."""
@@ -54,7 +61,7 @@ class Parser:
         """Parse a PDF; Docling runs only if its output for these bytes isn't saved yet."""
         # Hashed here, so a saved file always belongs to the bytes its name says.
         sha256 = hashlib.sha256(pdf).hexdigest()
-        saved = self.parsed_root / f"{sha256}.json.gz"
+        saved = self.parsed_root / f"{sha256}{self.suffix}"
         if saved.is_file():
             doc = DoclingDocument.model_validate_json(
                 gzip.decompress(saved.read_bytes())
@@ -204,6 +211,23 @@ class TableExtractor:
             num_rows += curr.data.num_rows - skip
         num_cols = max(part.data.num_cols for part in parts)
         return Table(num_rows=num_rows, num_cols=num_cols, cells=cells)
+
+
+def _rapidocr_options() -> RapidOcrOptions:
+    """RapidOCR with the models its package ships, run by PyTorch, which Docling
+    needs anyway (onnxruntime, its default, isn't installed).
+
+    Pages whose text Docling's check finds broken are read in full by OCR.
+    """
+    models = files("rapidocr") / "models"
+    return RapidOcrOptions(
+        backend="torch",
+        det_model_path=str(models / "PP-OCRv6_det_small.pth"),
+        rec_model_path=str(models / "PP-OCRv6_rec_small.pth"),
+        rec_keys_path=str(models / "ppocrv6_dict.txt"),
+        cls_model_path=str(models / "ch_ppocr_mobile_v2.0_cls_mobile.pth"),
+        replace_broken_text_layer=True,
+    )
 
 
 def _strip(text: str) -> str:

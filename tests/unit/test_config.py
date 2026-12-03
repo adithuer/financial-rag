@@ -13,6 +13,7 @@ VALID_YAML = (
     "logging:\n  level: info\n  format: json\n"
     "database:\n  host: localhost\n  port: 5432\n"
     "llm:\n  model: qwen3:4b\n"
+    "parsing:\n  ocr: false\n"
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"
@@ -46,6 +47,7 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.database.host == "localhost"
     assert settings.database.port == 5432
     assert settings.llm.model == "qwen3:4b"
+    assert settings.parsing.ocr is False
     assert settings.archive_root == Path(".data/archive")
     assert settings.docling_models == Path(".data/models/docling")
     assert settings.parsed_root == Path(".data/parsed")
@@ -176,9 +178,22 @@ def test_repository_eval_config_files(
     assert settings.llm.model == "qwen3:4b"
 
 
+def test_repository_ocr_config_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "CONFIG_FILE", config_files(str(REPO_CONFIG), str(REPO_EVAL / "ocr.yaml"))
+    )
+    settings = Settings()
+    assert settings.parsing.ocr is True
+    assert settings.eval_root == Path(".data/eval/ocr")
+    # Everything else comes from config.yaml.
+    assert settings.parsed_root == Path(".data/parsed")
+    assert settings.postgres_db == "test-db"
+
+
 def test_every_eval_config_file_is_tested() -> None:
     assert sorted(f.stem for f in REPO_EVAL.glob("*.yaml")) == [
         "financebench",
         "finqa",
+        "ocr",
         "tatdqa",
     ]

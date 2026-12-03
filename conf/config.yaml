@@ -17,6 +17,12 @@ llm:
   # Ollama model tag; `make models` pulls it. Must support tool calling.
   model: qwen3:4b
 
+parsing:
+  # Off: all text, numbers included, comes from the PDF's text layer. On: Docling
+  # also reads, with RapidOCR, regions that have no PDF text and whole pages whose
+  # text its check finds broken. conf/eval/ocr.yaml turns it on to measure that.
+  ocr: false
+
 # Folder with the original PDFs; the app only reads it. A relative path starts at
 # the working directory. In a container, the absolute path of the read-only mount.
 archive_root: .data/archive/

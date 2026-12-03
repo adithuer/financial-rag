@@ -1,0 +1,9 @@
+# OCR on, over conf/config.yaml, to measure what it changes (step 12):
+#   CONFIG_FILE=conf/config.yaml:conf/eval/ocr.yaml uv run financial-rag eval parser
+# Only the values that differ; everything else comes from conf/config.yaml.
+
+parsing:
+  ocr: true
+
+# Its reports and Docling's output go next to the ones without OCR.
+eval_root: .data/eval/ocr/

@@ -141,7 +141,7 @@ def test_benchmarks_count_prints_each_benchmark(
     def fake_counts(root: Path, hashes: set[str]) -> tuple[dict[str, int], int]:
         assert root == Path(".data/benchmarks")
         assert hashes == {"a" * 64, "b" * 64}
-        return {"finqa": 2, "tatdqa": 1, "financebench": 0, "parsebench": 0}, 0
+        return {"finqa": 2, "tatdqa": 1, "financebench": 0, "parsebench2": 0}, 0
 
     monkeypatch.setattr(cli, "_document_hashes", fake_document_hashes)
     monkeypatch.setattr(cli, "benchmark_counts", fake_counts)
@@ -150,7 +150,7 @@ def test_benchmarks_count_prints_each_benchmark(
     assert result.exit_code == 0
     assert result.stdout == (
         "Database test-db: 2 documents\n"
-        "finqa: 2\ntatdqa: 1\nfinancebench: 0\nparsebench: 0\n"
+        "finqa: 2\ntatdqa: 1\nfinancebench: 0\nparsebench2: 0\n"
         "in no benchmark: 0\n"
     )
 
@@ -158,6 +158,15 @@ def test_benchmarks_count_prints_each_benchmark(
 def test_benchmarks_report_without_downloaded_data(tmp_path: Path) -> None:
     # The working directory is an empty tmp_path, so benchmarks_root doesn't exist.
     result = runner.invoke(cli.app, ["benchmarks", "report"])
+
+    assert result.exit_code == 1
+    assert "Benchmark data error" in result.stderr
+    assert not (tmp_path / ".data").exists()
+
+
+def test_eval_parser_without_downloaded_data(tmp_path: Path) -> None:
+    # The working directory is an empty tmp_path, so benchmarks_root doesn't exist.
+    result = runner.invoke(cli.app, ["eval", "parser"])
 
     assert result.exit_code == 1
     assert "Benchmark data error" in result.stderr
@@ -178,8 +187,8 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     calls: list[object] = []
 
     class FakeParser:
-        def __init__(self, models: Path, parsed_root: Path) -> None:
-            calls.append((models, parsed_root))
+        def __init__(self, models: Path, parsed_root: Path, ocr: bool) -> None:
+            calls.append((models, parsed_root, ocr))
 
         def load_models(self) -> None:
             calls.append("load_models")
@@ -200,7 +209,7 @@ def test_worker_command_loads_the_models_before_it_starts(
 
     assert result.exit_code == 0
     assert worker_calls == [
-        (Path(".data/models/docling"), Path(".data/parsed")),
+        (Path(".data/models/docling"), Path(".data/parsed"), False),
         "load_models",
         ("run_worker", "test-db"),
     ]

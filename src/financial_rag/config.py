@@ -30,6 +30,10 @@ class LlmSettings(BaseModel):
     model: str
 
 
+class ParsingSettings(BaseModel):
+    ocr: bool
+
+
 class Settings(BaseSettings):
     # .env also holds the Docker Compose variables, which the app doesn't use.
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -37,6 +41,7 @@ class Settings(BaseSettings):
     logging: LoggingSettings
     database: DatabaseSettings
     llm: LlmSettings
+    parsing: ParsingSettings
     # Stored document paths are relative to it. Not checked here, so commands
     # that don't read the archive also run where the folder doesn't exist.
     archive_root: Path

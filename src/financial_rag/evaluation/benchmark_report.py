@@ -8,9 +8,9 @@ from financial_rag.evaluation.benchmarks import (
     FINQA,
     HF_DATASETS,
     SPLITS,
-    ExpectedTable,
     FinqaMismatch,
     Question,
+    TablePage,
 )
 
 
@@ -18,7 +18,7 @@ def benchmark_report(
     questions: dict[str, list[Question]],
     hashes: dict[str, dict[str, str]],
     mismatches: list[FinqaMismatch],
-    tables: list[ExpectedTable],
+    pages: list[TablePage],
 ) -> str:
     """Markdown from loaded data.
 
@@ -84,14 +84,14 @@ def benchmark_report(
         found = ", ".join(shared) if shared else "none"
         lines.append(f"- **{name}** ({len(shared)} of {companies}): {found}")
 
-    tags = Counter(tag for table in tables for tag in table.tags)
+    subsets = Counter(page.subset for page in pages)
     lines += [
         "",
-        "## ParseBench",
+        "## ParseBench-2",
         "",
-        f"{len(tables)} tables ("
-        + ", ".join(f"{n} {tag}" for tag, n in sorted(tags.items()))
-        + "); every PDF is present.",
+        f"{len(pages):,} pages ("
+        + ", ".join(f"{subset} {n:,}" for subset, n in sorted(subsets.items()))
+        + "); every PDF has its test.json.",
     ]
     return "\n".join(lines) + "\n"
 

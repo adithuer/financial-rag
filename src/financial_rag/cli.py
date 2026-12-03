@@ -1,14 +1,17 @@
 """The financial-rag command line."""
 
 import asyncio
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
 import httpx
 import typer
 from alembic import command
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 
 from financial_rag.config import Settings
@@ -22,11 +25,14 @@ from financial_rag.db.session import (
 from financial_rag.evaluation.benchmark_report import benchmark_report, summary
 from financial_rag.evaluation.benchmarks import (
     FINANCEBENCH_SPLITS,
+    PAGE_BREAKS,
     benchmark_counts,
     download,
     finqa_mismatches,
     load_financebench_questions,
-    load_parsebench_tables,
+    load_finqa_pages,
+    load_page_breaks,
+    load_parsebench2_pages,
     load_t2_questions,
     read_hashes,
 )
@@ -60,6 +66,10 @@ jobs_app = typer.Typer(
     no_args_is_help=True, help="Job files for runs elsewhere, such as a GPU cluster."
 )
 app.add_typer(jobs_app, name="jobs")
+eval_app = typer.Typer(
+    no_args_is_help=True, help="Evaluate the pipeline's stages on the benchmarks."
+)
+app.add_typer(eval_app, name="eval")
 
 # Relative to the working directory, like conf/config.yaml.
 CONCEPTS_FILE = Path("reference_data/concepts.yaml")
@@ -189,7 +199,7 @@ def benchmarks_report(ctx: typer.Context) -> None:
         }
         hashes = {name: read_hashes(root, name) for name in questions}
         report = benchmark_report(
-            questions, hashes, finqa_mismatches(root), load_parsebench_tables(root)
+            questions, hashes, finqa_mismatches(root), load_parsebench2_pages(root)
         )
     except (OSError, ValueError) as error:
         # A file missing before the download, or a PDF missing after it.
@@ -300,8 +310,85 @@ def worker_command(ctx: typer.Context) -> None:
     from financial_rag.ingestion.parsing.parser import Parser
 
     settings: Settings = ctx.obj
-    parser = Parser(settings.docling_models, settings.parsed_root)
+    parser = Parser(
+        settings.docling_models, settings.parsed_root, ocr=settings.parsing.ocr
+    )
     # Before the first job: without its models, a worker would fail every
     # document it takes.
     parser.load_models()
     asyncio.run(run_worker(settings, parser))
+
+
+@eval_app.command("parser")
+def eval_parser(ctx: typer.Context) -> None:
+    """Score the parser on ParseBench-2, FinQA dev and TAT-DQA's labelled page
+    breaks; writes eval_root/parser.md."""
+    settings: Settings = ctx.obj
+    root = settings.benchmarks_root
+    try:
+        pages = load_parsebench2_pages(root)
+        finqa_pages = load_finqa_pages(root, "dev")
+        breaks = load_page_breaks(root, PAGE_BREAKS)
+    except (OSError, ValueError) as error:
+        # A file missing before the download, or a test.json or PDF missing after
+        # it, or a wrong label.
+        typer.echo(f"Benchmark data error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    # Imported here: Docling takes seconds to import, and parse-bench is in its
+    # own dependency group.
+    from financial_rag.evaluation.parser import (
+        evaluate_break,
+        evaluate_finqa_page,
+        evaluate_page,
+        parser_report,
+    )
+    from financial_rag.ingestion.parsing.parser import Parser
+
+    ocr = settings.parsing.ocr
+    folder = settings.eval_root / "parsebench2"
+    parser = Parser(settings.docling_models, folder / "parsed", ocr=ocr)
+    parser.load_models()
+    results = _evaluate("ParseBench-2", pages, partial(evaluate_page, parser, root))
+    _write_jsonl(folder / "pages.jsonl", results)
+    # With config.yaml's eval_root, this is the parsed_root conf/eval/finqa.yaml
+    # gives FinQA's import, so the import reuses Docling's output.
+    folder = settings.eval_root / "finqa"
+    parser = Parser(settings.docling_models, folder / "parsed", ocr=ocr)
+    parser.load_models()
+    finqa = _evaluate(
+        "FinQA dev", finqa_pages, partial(evaluate_finqa_page, parser, root)
+    )
+    _write_jsonl(folder / "parser_pages.jsonl", finqa)
+    # Likewise the parsed_root conf/eval/tatdqa.yaml gives TAT-DQA's import.
+    folder = settings.eval_root / "tatdqa"
+    parser = Parser(settings.docling_models, folder / "parsed", ocr=ocr)
+    parser.load_models()
+    merges = _evaluate(
+        "TAT-DQA page breaks", breaks, partial(evaluate_break, parser, root)
+    )
+    _write_jsonl(folder / "parser_breaks.jsonl", merges)
+    report = settings.eval_root / "parser.md"
+    report.write_text(parser_report(results, finqa, merges, ocr), encoding="utf-8")
+    typer.echo(f"Report: {report}")
+
+
+def _evaluate[Item, Result](
+    name: str, items: list[Item], evaluate: Callable[[Item], Result]
+) -> list[Result]:
+    """Evaluate each item, printing the progress every 50 items."""
+    results = []
+    start = time.monotonic()
+    for n, item in enumerate(items, start=1):
+        results.append(evaluate(item))
+        if n % 50 == 0 or n == len(items):
+            minutes = (time.monotonic() - start) / 60
+            typer.echo(f"{name}: {n}/{len(items)}, {minutes:.0f} min")
+    return results
+
+
+def _write_jsonl(file: Path, results: Sequence[BaseModel]) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(
+        "".join(result.model_dump_json() + "\n" for result in results),
+        encoding="utf-8",
+    )

@@ -3,10 +3,11 @@
 import hashlib
 import json
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -49,11 +50,13 @@ HF_DATASETS = (
         "financebench",
     ),
     HfDataset(
-        "llamaindex/ParseBench",
-        "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
-        # Only the table part: its PDFs and their expected tables.
-        ("README.md", "table.jsonl", "docs/table/*"),
-        "parsebench",
+        "llamaindex/ParseBench-2",
+        "1eb046be709727ed0bbd6f8e0f343049123aec60",
+        # Two of its five table subsets: the broad one and the financial one.
+        # Each page is a PDF and a test.json with the expected tables and the
+        # scoring flags. Not the <subset>.jsonl indexes: they leave the flags out.
+        ("README.md", "tables/*", "financial_tables/*"),
+        "parsebench-2",
     ),
 )
 
@@ -81,19 +84,23 @@ FINANCEBENCH_DOCUMENTS = "data/financebench_document_information.jsonl"
 # The fixed dev and test halves of FinanceBench's companies. Relative to the
 # working directory, like conf/config.yaml.
 FINANCEBENCH_SPLITS = Path("evals/datasets/financebench_splits.yaml")
+# TAT-DQA's page breaks labelled by hand for the merge evaluation (step 12).
+PAGE_BREAKS = Path("evals/datasets/tatdqa_page_breaks.yaml")
 
 # Each hash list, <name>.sha256 in benchmarks_root, covers the PDFs below its folder.
 HASH_LISTS = {
     "finqa": "t2-ragbench/data/FinQA/",
     "tatdqa": "t2-ragbench/data/TAT-DQA/",
     "financebench": "financebench/pdfs/",
-    "parsebench": "parsebench/docs/table/",
+    "parsebench2": "parsebench-2/",
 }
 
 SPLITS = ("train", "dev", "test")
 T2_FOLDERS = {"finqa": "FinQA", "tatdqa": "TAT-DQA"}
 # FinQA's yes/no answers, as T²-RAGBench writes them.
 YES_NO = {"yes": "1", "no": "0"}
+# FinQA's tables as printed keep some HTML tags in their text: <i> and <sup>.
+HTML_TAG = re.compile(r"<[^>]+>")
 
 
 class TableRow(BaseModel):
@@ -171,19 +178,50 @@ class FinqaMismatch:
     finqa_answer: str
 
 
-class ExpectedTable(BaseModel):
-    """A ParseBench page with the table a parser should read from it."""
+class TablePage(BaseModel):
+    """A ParseBench-2 page and the file with the tables a parser should read."""
 
     model_config = ConfigDict(frozen=True)
 
+    # As ParseBench names it: <subset>/<file name without .pdf>.
+    id: str
+    subset: Literal["tables", "financial_tables"]
+    # Below benchmarks_root.
+    pdf: str
+    pdf_sha256: str
+    # ParseBench's test.json, below benchmarks_root: the expected page Markdown
+    # and the scoring flags. Left to ParseBench's own loader to read.
+    test_json: str
+
+
+class FinqaPage(BaseModel):
+    """A FinQA page and its table as printed, the reference for its values."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # FinQA's file name, such as V/2008/page_17.pdf.
     id: str
     # Below benchmarks_root.
     pdf: str
     pdf_sha256: str
-    # ParseBench's "expected_markdown", which holds an HTML table.
-    html: str
-    # "easy" or "hard".
-    tags: tuple[str, ...]
+    # FinQA's table_ori without its HTML tags: the text as printed, such as
+    # "$2,457". Not its table, lowercased and split as "$ 2457".
+    table: tuple[tuple[str, ...], ...]
+
+
+class PageBreak(BaseModel):
+    """A TAT-DQA page break, labelled by hand, as PAGE_BREAKS lists it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # Below benchmarks_root.
+    pdf: str
+    pdf_sha256: str
+    # The break between this page and the next.
+    page: int
+    # The first table on the next page is the rest of the last one on this page.
+    continues: bool
+    reason: str
 
 
 def download(root: Path, client: httpx.Client) -> None:
@@ -448,23 +486,71 @@ def label_evidence(label: dict[str, Any]) -> tuple[Evidence, ...]:
     return tuple(evidence)
 
 
-def load_parsebench_tables(root: Path) -> list[ExpectedTable]:
-    """Every expected table; raises if any of their PDFs is missing."""
-    hashes = read_hashes(root, "parsebench")
-    rows = read_jsonl(root / "parsebench" / "table.jsonl")
-    missing = [row["pdf"] for row in rows if f"parsebench/{row['pdf']}" not in hashes]
-    if missing:
-        raise ValueError(f"PDF missing for ParseBench tables: {', '.join(missing)}")
-    return [
-        ExpectedTable(
-            id=row["id"],
-            pdf=f"parsebench/{row['pdf']}",
-            pdf_sha256=hashes[f"parsebench/{row['pdf']}"],
-            html=row["expected_markdown"],
-            tags=tuple(row["tags"]),
+def load_parsebench2_pages(root: Path) -> list[TablePage]:
+    """Every page the pinned commit lists; raises if any PDF has no test.json."""
+    pages, missing = [], []
+    for pdf, sha256 in sorted(read_hashes(root, "parsebench2").items()):
+        path = PurePosixPath(pdf)
+        # ParseBench names it after the PDF: <name>.test.json next to <name>.pdf.
+        test_json = str(path.with_suffix(".test.json"))
+        if not (root / test_json).is_file():
+            missing.append(pdf)
+            continue
+        pages.append(
+            TablePage(
+                id=f"{path.parent.name}/{path.stem}",
+                subset=path.parent.name,
+                pdf=pdf,
+                pdf_sha256=sha256,
+                test_json=test_json,
+            )
         )
-        for row in rows
-    ]
+    if missing:
+        raise ValueError(
+            f"test.json missing for ParseBench-2 pages: {', '.join(missing)}"
+        )
+    return pages
+
+
+def load_finqa_pages(root: Path, split: str) -> list[FinqaPage]:
+    """Each page of a FinQA split once, in FinQA's order; raises if a PDF is missing.
+
+    FinQA has an entry per question, and a page has up to several questions.
+    """
+    hashes = read_hashes(root, "finqa")
+    seen: set[str] = set()
+    pages, missing = [], []
+    for entry in read_finqa(root, split):
+        name = entry["filename"]
+        if name in seen:
+            continue
+        seen.add(name)
+        pdf = f"t2-ragbench/data/FinQA/{split}/pdf/{name}"
+        if pdf not in hashes:
+            missing.append(pdf)
+            continue
+        table = tuple(
+            tuple(HTML_TAG.sub("", cell) for cell in row) for row in entry["table_ori"]
+        )
+        pages.append(FinqaPage(id=name, pdf=pdf, pdf_sha256=hashes[pdf], table=table))
+    if missing:
+        raise ValueError(f"PDF missing for FinQA {split} pages: {', '.join(missing)}")
+    return pages
+
+
+def load_page_breaks(root: Path, file: Path) -> list[PageBreak]:
+    """The labelled page breaks; raises if a PDF isn't in TAT-DQA's hash list."""
+    hashes = read_hashes(root, "tatdqa")
+    breaks, missing = [], []
+    for entry in yaml.safe_load(file.read_text(encoding="utf-8")):
+        pdf = entry.get("pdf")
+        if pdf not in hashes:
+            missing.append(str(pdf))
+            continue
+        breaks.append(PageBreak.model_validate({**entry, "pdf_sha256": hashes[pdf]}))
+    if missing:
+        raise ValueError(f"PDF missing for labelled page breaks: {', '.join(missing)}")
+    return breaks
 
 
 def load_financebench_questions(root: Path, splits_file: Path) -> list[Question]:

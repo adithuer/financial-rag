@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import RapidOcrOptions
 from docling_core.types.doc import DoclingDocument
 from docling_docs import add_table, new_document
 
@@ -39,8 +40,8 @@ class FakeConverter:
         return SimpleNamespace(document=self.doc)
 
 
-def parser(parsed_root: Path, converter: FakeConverter) -> Parser:
-    parser = Parser(Path("models"), parsed_root)
+def parser(parsed_root: Path, converter: FakeConverter, ocr: bool = False) -> Parser:
+    parser = Parser(Path("models"), parsed_root, ocr=ocr)
     parser.converter = converter  # type: ignore[assignment]
     return parser
 
@@ -51,6 +52,43 @@ def test_models_come_from_the_given_folder_and_ocr_is_off(tmp_path: Path) -> Non
     options = parser.converter.format_to_options[InputFormat.PDF].pipeline_options
     assert options.artifacts_path == tmp_path
     assert options.do_ocr is False
+
+
+def test_ocr_reads_broken_pages_with_the_models_rapidocr_ships(
+    tmp_path: Path,
+) -> None:
+    parser = Parser(tmp_path, tmp_path / "parsed", ocr=True)
+
+    options = parser.converter.format_to_options[InputFormat.PDF].pipeline_options
+    assert options.do_ocr is True
+    ocr = options.ocr_options
+    assert isinstance(ocr, RapidOcrOptions)
+    assert ocr.replace_broken_text_layer is True
+    assert ocr.backend == "torch"
+    for path in (
+        ocr.det_model_path,
+        ocr.rec_model_path,
+        ocr.rec_keys_path,
+        ocr.cls_model_path,
+    ):
+        assert path is not None
+        assert Path(path).is_file()
+
+
+def test_output_with_ocr_is_saved_and_reused_under_its_own_name(
+    tmp_path: Path,
+) -> None:
+    without = parser(tmp_path, FakeConverter(a_document())).parse(PDF)
+
+    # Output without OCR is there, but the OCR parser converts the PDF itself.
+    converter = FakeConverter(a_document())
+    with_ocr = parser(tmp_path, converter, ocr=True).parse(PDF)
+    again = parser(tmp_path, FakeConverter(None), ocr=True).parse(PDF)
+
+    assert converter.calls == 1
+    assert with_ocr == again == without
+    ocr_saved = SAVED.removesuffix(".json.gz") + ".ocr.json.gz"
+    assert sorted(path.name for path in tmp_path.iterdir()) == [SAVED, ocr_saved]
 
 
 def test_loading_models_from_a_missing_folder_fails(tmp_path: Path) -> None:

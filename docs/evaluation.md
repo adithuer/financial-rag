@@ -11,9 +11,9 @@ Each source is pinned to a commit in `src/financial_rag/evaluation/benchmarks.py
 | T²-RAGBench: FinQA and TAT-DQA | Hugging Face `G4KMU/t2-ragbench` | FinQA: 8,281 questions, 2,789 one-page PDFs. TAT-DQA: 11,349 questions, 2,758 PDFs. Both split into train, dev and test. | Search, reranker, numeric answers | CC-BY-4.0 |
 | FinQA labels | GitHub `czyssrs/FinQA` | The table rows and sentences each FinQA answer uses | Whether search finds the needed rows | MIT |
 | FinanceBench | Hugging Face `PatronusAI/financebench` (questions), GitHub `patronus-ai/financebench` (PDFs) | 150 questions on 84 filings, and the 37 companies' 10-Ks for 2022; 103 PDFs, as 18 are both | Text answers, judge, long filings, questions about all companies | CC-BY-NC-4.0: **only while the project stays non-commercial.** The GitHub repository has no license file. |
-| ParseBench tables | Hugging Face `llamaindex/ParseBench` | 503 single-page PDFs with the table each should give | Parser | Apache-2.0 |
+| ParseBench-2 tables | Hugging Face `llamaindex/ParseBench-2` | Two of its five table subsets, one page per PDF: `tables` (500 pages from many kinds of documents) and `financial_tables` (319 pages from financial reports such as 10-Ks, annual reports and earnings releases). Each PDF has a `test.json` with the expected tables and the scoring flags. | Parser | Apache-2.0 |
 
-ConvFinQA is left out: all its PDFs are also in FinQA.
+ConvFinQA is left out: all its PDFs are also in FinQA. ParseBench-1 is left out too: ParseBench-2 revises the annotations of most of its pages.
 
 Benchmark data never goes into git, a Docker image or Kubernetes.
 
@@ -23,7 +23,7 @@ Benchmark data never goes into git, a Docker image or Kubernetes.
 uv run financial-rag benchmarks download
 ```
 
-- **First run:** about 2.3 GB and 15 minutes. An interrupted run continues where it stopped.
+- **First run:** about 2.8 GB and 15 minutes. An interrupted run continues where it stopped.
 - **Later runs:** about 1.5 minutes, and nothing changes. A file edited by hand is replaced.
 - **Where:** `benchmarks_root` in `config.yaml`, which is `.data/benchmarks/`:
 
@@ -32,8 +32,8 @@ uv run financial-rag benchmarks download
 ├── t2-ragbench/data/{FinQA,TAT-DQA}/{train,dev,test}/   metadata.jsonl and the PDFs
 ├── finqa/dataset/{train,dev,test}.json                    FinQA's labels
 ├── financebench/                                          questions, data/ (document list) and pdfs/
-├── parsebench/                                            table.jsonl and docs/table/
-└── finqa.sha256, tatdqa.sha256, financebench.sha256, parsebench.sha256
+├── parsebench-2/                                          tables/ and financial_tables/: a PDF and a .test.json per page
+└── finqa.sha256, tatdqa.sha256, financebench.sha256, parsebench2.sha256
 ```
 
 The `.sha256` files list each PDF's SHA-256, taken from the pinned commit. To check the files on disk (about 4 minutes):
@@ -42,7 +42,7 @@ The `.sha256` files list each PDF's SHA-256, taken from the pinned commit. To ch
 cd .data/benchmarks && sha256sum -c --quiet *.sha256 && echo OK
 ```
 
-After a pin moves to a commit that deletes files, delete the dataset's folder and download again: the download never deletes anything.
+After a pin moves to a commit that deletes files, delete the dataset's folder and download again: the download never deletes anything. For the same reason, a download from before step 12 leaves ParseBench-1's `parsebench/` and `parsebench.sha256` behind; delete them by hand.
 
 ## Questions in Python
 
@@ -52,15 +52,20 @@ Every dataset's questions come in the same form:
 from pathlib import Path
 from financial_rag.evaluation.benchmarks import (
     FINANCEBENCH_SPLITS,
+    PAGE_BREAKS,
     load_financebench_questions,
-    load_parsebench_tables,
+    load_finqa_pages,
+    load_page_breaks,
+    load_parsebench2_pages,
     load_t2_questions,
 )
 
 root = Path(".data/benchmarks")
 finqa = load_t2_questions(root, "finqa")  # also "tatdqa"
 financebench = load_financebench_questions(root, FINANCEBENCH_SPLITS)
-tables = load_parsebench_tables(root)  # ParseBench: PDF and expected HTML table
+pages = load_parsebench2_pages(root)  # ParseBench-2: each page's PDF and test.json
+finqa_pages = load_finqa_pages(root, "dev")  # each page once, with its table as printed
+page_breaks = load_page_breaks(root, PAGE_BREAKS)  # TAT-DQA's labelled page breaks
 ```
 
 | `Question` field | Meaning |
@@ -117,7 +122,48 @@ uv run financial-rag benchmarks count     # the normal database: 0 for every ben
 
 `benchmarks count` counts a database's documents in each benchmark by SHA-256, and those in none.
 
-ParseBench has no database: the parser evaluation (step 12) reads its PDFs directly.
+ParseBench-2 has no database: the parser evaluation (step 12) reads its PDFs directly.
+
+## Parser evaluation
+
+```bash
+uv run financial-rag eval parser
+```
+
+It needs the `parsebench` dependency group (ParseBench's scoring code and pypdfium2), which `uv sync` installs. It measures three things and writes `.data/eval/parser.md`:
+
+- **Table structure (ParseBench-2):** our tables, written as HTML, scored with ParseBench's own metric `table_next` on the `tables` and `financial_tables` pages. Pages whose PDF holds no character are reported apart, because only OCR can read them. A page Docling fails on scores 0, as in ParseBench.
+- **Values in the right place (FinQA dev, 299 pages):** each number in FinQA's table as printed (`table_ori`) is looked up in our table by its row label and its column number. Labels are compared as lowercase letters and digits only. Numbers are read with `financial_rag.numbers.parse_number`: US formats, negatives in parentheses, footnote marks and dot leaders dropped. FinQA's pages come from FinTabNet, which Docling's table model may have seen in training, so FinQA is reported apart from ParseBench.
+- **Merges at page breaks (TAT-DQA, 50 labelled breaks):** whether the parser joins the last table of a page with the first table of the next. The labels are in `evals/datasets/tatdqa_page_breaks.yaml`; its header says what a label means and how the 50 were chosen, from train and dev, never test. The report lists every wrong merge and every missed one.
+
+| In `.data/eval/` | Content |
+| --- | --- |
+| `parser.md` | The report |
+| `parsebench2/pages.jsonl`, `finqa/parser_pages.jsonl`, `tatdqa/parser_breaks.jsonl` | One result per page or page break |
+| `parsebench2/parsed/`, `finqa/parsed/`, `tatdqa/parsed/` | Docling's output, which every later run reuses. The FinQA and TAT-DQA folders are the `parsed_root` of `conf/eval/finqa.yaml` and `conf/eval/tatdqa.yaml`, so their imports reuse it too. |
+
+- **Time:** ParseBench-2's 819 pages took 34 minutes on the laptop, about 2.5 seconds a page; FinQA's 299 pages and TAT-DQA's 50 PDFs come on top. From the saved output, a run takes about 4 minutes.
+- **Changing the merge rules needs no new parsing:** the saved output is Docling's, from before the merge.
+
+### OCR
+
+`parsing.ocr` in `config.yaml` is off: all text, numbers included, comes from the PDF's text layer. `conf/eval/ocr.yaml` turns it on, with its own `eval_root`, so both reports can be compared:
+
+```bash
+CONFIG_FILE=conf/config.yaml:conf/eval/ocr.yaml uv run financial-rag eval parser
+```
+
+- **What it does:** Docling also reads, with RapidOCR, the regions that have no PDF text and whole pages whose text its own check finds broken. The output is saved as `<sha256>.ocr.json.gz`, so it never mixes with output without OCR.
+- **Where:** `.data/eval/ocr/parser.md`. The ParseBench-2 part took 43 minutes. The report there was first written before the FinQA and merge parts existed; it gets them when the command runs again.
+- **Why it stays off:** on ParseBench-2, OCR raises `tables` from 0.618 to 0.633 and `financial_tables` from 0.631 to 0.753, and no page scores lower. On our own datasets, though, Docling's check finds broken text on 5 of 2,789 FinQA pages, 41 of 2,686 TAT-DQA pages and none of FinanceBench's 14,936 pages, and all of them are false alarms: dot leaders read as `�`, and Windows-1252 quotes and bullets. On the 4 flagged FinQA pages with table evidence, all 28 numbers FinQA's answers use are in the text layer.
+
+### What it shows today
+
+Docling 2.148.0, OCR off:
+
+- **Table structure:** `tables` 0.618 and `financial_tables` 0.631. The 5 `tables` pages without text score 0.
+- **Values:** 4,379 of 4,445 FinQA numbers are in place (98.5%), 49 are in rows whose label we don't find, and 10 aren't compared. Most misses are Docling's: two columns in one cell, all row labels in one cell, labels split over two rows.
+- **Merges:** 6 merges at the 50 labelled breaks, 1 right and 5 wrong, and no continuation missed, but only 1 labelled break continues. The wrong merges join a table with headings of its own, for another date or "As of" instead of "Year Ended". The merge rules stay as they are; step 29 tests whether a decision model can find such headings.
 
 ## Jobs on a GPU cluster
 

@@ -1,5 +1,5 @@
 from financial_rag.evaluation.benchmark_report import benchmark_report, summary
-from financial_rag.evaluation.benchmarks import ExpectedTable, FinqaMismatch, Question
+from financial_rag.evaluation.benchmarks import FinqaMismatch, Question, TablePage
 
 
 def question(
@@ -26,9 +26,15 @@ HASHES = {"a.pdf": H1, "b.pdf": H2, "c.pdf": H3, "d.pdf": H3, "e.pdf": H4}
 def report(
     questions: list[Question], mismatches: list[FinqaMismatch] | None = None
 ) -> str:
-    table = ExpectedTable(id="t", pdf="t.pdf", pdf_sha256=H1, html="", tags=("easy",))
+    page = TablePage(
+        id="tables/t",
+        subset="tables",
+        pdf="t.pdf",
+        pdf_sha256=H1,
+        test_json="t.test.json",
+    )
     return benchmark_report(
-        {"tatdqa": questions}, {"tatdqa": HASHES}, mismatches or [], [table]
+        {"tatdqa": questions}, {"tatdqa": HASHES}, mismatches or [], [page]
     )
 
 
@@ -38,7 +44,7 @@ def test_counts_questions_per_split_and_different_contents() -> None:
     )
     assert "| tatdqa | 1 | 1 | 1 | 5 | 4 | 1 |" in text
     assert "All 3 questions have their PDF" in text
-    assert "1 tables (1 easy); every PDF is present." in text
+    assert "1 pages (tables 1); every PDF has its test.json." in text
 
 
 def test_clean_splits_share_no_pdf_and_no_company() -> None:

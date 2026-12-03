@@ -1,0 +1,68 @@
+"""The number a table cell holds, in the formats the benchmarks' reports use.
+
+US formats only: commas group three digits and the point is the decimal mark,
+so `1,5` and `1 234` are not numbers.
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+
+# A dot leader at the start or the end of a cell: two or more dots, spaces
+# allowed, or one dot with a space between it and the number. Docling leaves
+# ". 536" when the leader's other dots end up in the row label's cell.
+_LEADER_START = re.compile(r"^(?:\.(?:\s*\.)+\s*|\.\s+)")
+_LEADER_END = re.compile(r"(?:\s*\.(?:\s*\.)+|\s+\.)$")
+
+# A footnote mark after a number: 314,100 (1), 1,234 (a) or 9*. The number
+# before it must hold a digit, so (1) alone stays a number: -1.
+_FOOTNOTE = re.compile(r"(?P<number>.*[0-9].*?)\s*(?:\([0-9]{1,2}\)|\([A-Za-z]\)|\*+)")
+
+_DIGITS = r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+"
+_NUMBER = re.compile(
+    rf"""
+    (?:\$\s*)?                        # $ first: $ 5,735, $(1,234), $-1,234
+    (?:
+        \(\s*(?:\$\s*)?               # (1,234) is negative; ($1,234), ( 26)
+        (?P<in_parentheses>{_DIGITS})
+        (?:\s*%)?\s*\)                # (5%), (156,188 )
+    |
+        (?P<sign>[-+−])?         # -1,234, −1,234 (U+2212) or +9.9%
+        (?:\$\s*)?                    # -$1,234
+        (?P<plain>{_DIGITS})
+    )
+    (?:\s*%)?                         # 12.3%, (5)%
+    (?:\s*\$)?                        # 1,234 $
+    """,
+    re.VERBOSE,
+)
+
+
+@dataclass(frozen=True)
+class Number:
+    # Signed, as printed: 12.3% is 12.3.
+    value: Decimal
+    percent: bool
+
+
+def parse_number(text: str) -> Number | None:
+    """The one number a table cell holds.
+
+    None for no value (empty, a dash, N/A, NM) and for anything that isn't
+    exactly one number: words, two numbers, a scale word as in $9.9 billion, or
+    an en or em dash before a number, whose sign would be a guess.
+    """
+    # Any whitespace, a non-breaking space too, becomes one space.
+    text = " ".join(text.split())
+    text = _LEADER_END.sub("", _LEADER_START.sub("", text))
+    footnote = _FOOTNOTE.fullmatch(text)
+    if footnote:
+        text = footnote["number"]
+    match = _NUMBER.fullmatch(text)
+    if match is None or text.count("$") > 1 or text.count("%") > 1:
+        return None
+    digits = match["in_parentheses"] or match["plain"]
+    value = Decimal(digits.replace(",", ""))
+    if match["in_parentheses"] or match["sign"] in ("-", "−"):
+        value = -value
+    return Number(value=value, percent="%" in text)

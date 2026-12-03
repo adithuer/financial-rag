@@ -11,6 +11,7 @@ import pytest
 import yaml
 from huggingface_hub.hf_api import RepoFile, RepoFolder
 from huggingface_hub.utils import filter_repo_objects
+from pydantic import ValidationError
 
 from financial_rag.evaluation import benchmarks
 from financial_rag.evaluation.benchmarks import (
@@ -19,14 +20,17 @@ from financial_rag.evaluation.benchmarks import (
     FINANCEBENCH_SPLITS,
     FINQA,
     HF_DATASETS,
+    PAGE_BREAKS,
     SPLITS,
     EvidencePage,
-    ExpectedTable,
     FinqaMismatch,
+    FinqaPage,
     GithubRepo,
     HfDataset,
+    PageBreak,
     Question,
     Sentence,
+    TablePage,
     TableRow,
     benchmark_counts,
     download,
@@ -37,7 +41,9 @@ from financial_rag.evaluation.benchmarks import (
     git_hash,
     hf_pdf_hashes,
     load_financebench_questions,
-    load_parsebench_tables,
+    load_finqa_pages,
+    load_page_breaks,
+    load_parsebench2_pages,
     load_t2_questions,
     write_hash_lists,
 )
@@ -74,10 +80,22 @@ def test_t2_ragbench_patterns_keep_finqa_and_tat_dqa_pdfs_only() -> None:
     assert selected("G4KMU/t2-ragbench", keep + drop) == keep
 
 
-def test_parsebench_patterns_keep_the_table_part_only() -> None:
-    keep = ["README.md", "table.jsonl", "docs/table/0000027_page1.pdf"]
-    drop = ["chart.jsonl", "docs/chart/2025-EIS_p12.pdf", "thumbnails/table_01.png"]
-    assert selected("llamaindex/ParseBench", keep + drop) == keep
+def test_parsebench2_patterns_keep_two_table_subsets() -> None:
+    keep = [
+        "README.md",
+        "tables/0000027_page1.pdf",
+        "tables/0000027_page1.test.json",
+        "financial_tables/10k-2026-08-13_page1.pdf",
+        "financial_tables/10k-2026-08-13_page1.test.json",
+    ]
+    drop = [
+        "tables.jsonl",
+        "financial_tables.jsonl",
+        "dense_tables/d_page1.pdf",
+        "layout/l_page1.pdf",
+        "CHANGELOG.md",
+    ]
+    assert selected("llamaindex/ParseBench-2", keep + drop) == keep
 
 
 def test_financebench_patterns_keep_the_questions() -> None:
@@ -112,10 +130,11 @@ HF_FILES: dict[str, dict[str, tuple[bytes, bool]]] = {
     "PatronusAI/financebench": {
         "financebench_merged.jsonl": (FINANCEBENCH_QUESTIONS, False),
     },
-    "llamaindex/ParseBench": {
-        "docs/table/t1.pdf": (b"table 1", True),
-        "docs/table/t2.pdf": (b"table 2", False),
-        "docs/chart/c1.pdf": (b"chart", True),
+    "llamaindex/ParseBench-2": {
+        "tables/t1.pdf": (b"table 1", True),
+        "tables/t1.test.json": (b"{}", False),
+        "financial_tables/f1.pdf": (b"table 2", False),
+        "layout/l1.pdf": (b"layout", True),
     },
 }
 
@@ -178,24 +197,24 @@ def test_download_fetches_each_dataset_at_its_commit(
 def test_hf_hashes_cover_the_downloaded_pdfs(
     tmp_path: Path, fake_hf: list[dict[str, Any]]
 ) -> None:
-    # t1 from its listed SHA-256 (Git LFS), t2 from the checked local file.
+    # t1 from its listed SHA-256 (Git LFS), f1 from the checked local file.
     assert download_hf(tmp_path) == {
         "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_17.pdf": sha256(b"finqa"),
         "t2-ragbench/data/TAT-DQA/test/raw/abc.pdf": sha256(b"tatdqa"),
-        "parsebench/docs/table/t1.pdf": sha256(b"table 1"),
-        "parsebench/docs/table/t2.pdf": sha256(b"table 2"),
+        "parsebench-2/tables/t1.pdf": sha256(b"table 1"),
+        "parsebench-2/financial_tables/f1.pdf": sha256(b"table 2"),
     }
 
 
 def test_pdf_without_git_lfs_that_differs_from_the_commit_stops(
     tmp_path: Path, fake_hf: list[dict[str, Any]]
 ) -> None:
-    pdf = tmp_path / "parsebench" / "docs" / "table" / "t2.pdf"
+    pdf = tmp_path / "parsebench-2" / "financial_tables" / "f1.pdf"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"edited")
 
-    with pytest.raises(ValueError, match="docs/table/t2.pdf differs from commit"):
-        hf_pdf_hashes(tmp_path, dataset("llamaindex/ParseBench"))
+    with pytest.raises(ValueError, match="financial_tables/f1.pdf differs from commit"):
+        hf_pdf_hashes(tmp_path, dataset("llamaindex/ParseBench-2"))
 
 
 # What the fake GitHub serves at the pinned commits: repository -> path -> content.
@@ -359,17 +378,17 @@ def test_download_writes_one_hash_list_per_dataset(
             f"{sha256(financebench[f'pdfs/{name}.pdf'])}  financebench/pdfs/{name}.pdf\n"
             for name in ("A_2022_10K", "B_2021_10K", "D_2022_10K")
         ),
-        "parsebench.sha256": (
-            f"{sha256(b'table 1')}  parsebench/docs/table/t1.pdf\n"
-            f"{sha256(b'table 2')}  parsebench/docs/table/t2.pdf\n"
+        "parsebench2.sha256": (
+            f"{sha256(b'table 2')}  parsebench-2/financial_tables/f1.pdf\n"
+            f"{sha256(b'table 1')}  parsebench-2/tables/t1.pdf\n"
         ),
     }
 
 
 def test_unchanged_hash_list_is_not_written_again(tmp_path: Path) -> None:
-    pdf = "parsebench/docs/table/t1.pdf"
+    pdf = "parsebench-2/tables/t1.pdf"
     write_hash_lists(tmp_path, {pdf: "a" * 64})
-    hash_list = tmp_path / "parsebench.sha256"
+    hash_list = tmp_path / "parsebench2.sha256"
     os.utime(hash_list, (0, 0))
 
     write_hash_lists(tmp_path, {pdf: "a" * 64})
@@ -542,43 +561,106 @@ def test_load_t2_questions_names_every_missing_pdf(tmp_path: Path) -> None:
     )
 
 
-def write_parsebench(root: Path, pdfs: list[str]) -> None:
-    (root / "parsebench").mkdir()
-    rows = [
-        {
-            "pdf": pdf,
-            "id": f"{pdf}_expected_markdown",
-            "type": "expected_markdown",
-            "rule": "{}",
-            "expected_markdown": "<table><tr><td>1</td></tr></table>",
-            "tags": ["easy"],
-        }
-        for pdf in pdfs
-    ]
-    (root / "parsebench" / "table.jsonl").write_bytes(jsonl(rows))
+def write_test_jsons(root: Path, pdfs: list[str]) -> None:
+    """The test.json next to each PDF, named as ParseBench names it."""
+    for pdf in pdfs:
+        test_json = root / (pdf.removesuffix(".pdf") + ".test.json")
+        test_json.parent.mkdir(parents=True, exist_ok=True)
+        test_json.write_text('{"expected_markdown": "<table></table>"}')
 
 
-def test_load_parsebench_tables(tmp_path: Path) -> None:
-    write_parsebench(tmp_path, ["docs/table/t1.pdf"])
-    write_hash_lists(tmp_path, {"parsebench/docs/table/t1.pdf": "1" * 64})
+def test_load_parsebench2_pages(tmp_path: Path) -> None:
+    # A dot in the name, as in ParseBench's 1212.1661v1_page7.pdf.
+    table = "parsebench-2/tables/1212.1661v1_page7.pdf"
+    financial = "parsebench-2/financial_tables/10k_page1.pdf"
+    write_hash_lists(tmp_path, {table: "1" * 64, financial: "2" * 64})
+    write_test_jsons(tmp_path, [table, financial])
 
-    assert load_parsebench_tables(tmp_path) == [
-        ExpectedTable(
-            id="docs/table/t1.pdf_expected_markdown",
-            pdf="parsebench/docs/table/t1.pdf",
+    assert load_parsebench2_pages(tmp_path) == [
+        TablePage(
+            id="financial_tables/10k_page1",
+            subset="financial_tables",
+            pdf=financial,
+            pdf_sha256="2" * 64,
+            test_json="parsebench-2/financial_tables/10k_page1.test.json",
+        ),
+        TablePage(
+            id="tables/1212.1661v1_page7",
+            subset="tables",
+            pdf=table,
             pdf_sha256="1" * 64,
-            html="<table><tr><td>1</td></tr></table>",
-            tags=("easy",),
-        )
+            test_json="parsebench-2/tables/1212.1661v1_page7.test.json",
+        ),
     ]
 
 
-def test_load_parsebench_tables_names_every_missing_pdf(tmp_path: Path) -> None:
-    write_parsebench(tmp_path, ["docs/table/t1.pdf", "docs/table/t2.pdf"])
-    write_hash_lists(tmp_path, {"parsebench/docs/table/t1.pdf": "1" * 64})
+def test_load_parsebench2_pages_names_every_missing_test_json(tmp_path: Path) -> None:
+    pdfs = [f"parsebench-2/tables/t{n}.pdf" for n in (1, 2, 3)]
+    write_hash_lists(tmp_path, dict.fromkeys(pdfs, "1" * 64))
+    write_test_jsons(tmp_path, [pdfs[1]])
 
-    with pytest.raises(ValueError, match=r"ParseBench tables: docs/table/t2.pdf$"):
-        load_parsebench_tables(tmp_path)
+    with pytest.raises(ValueError) as error:
+        load_parsebench2_pages(tmp_path)
+    assert str(error.value) == (
+        "test.json missing for ParseBench-2 pages: "
+        "parsebench-2/tables/t1.pdf, parsebench-2/tables/t3.pdf"
+    )
+
+
+def write_finqa_dev(root: Path, entries: list[tuple[str, list[list[str]]]]) -> None:
+    """FinQA's dev.json: an entry per question, with its page's table as printed."""
+    (root / "finqa" / "dataset").mkdir(parents=True)
+    content = json.dumps([{"filename": f, "table_ori": t} for f, t in entries])
+    (root / "finqa" / "dataset" / "dev.json").write_text(content)
+
+
+def test_load_finqa_pages(tmp_path: Path) -> None:
+    visa = [["", "2008"], ["Visa Inc.<sup>(1)</sup>", "<i>$2,457</i>"]]
+    # Two questions on Visa's page, one on Apple's.
+    write_finqa_dev(
+        tmp_path,
+        [
+            ("V/2008/page_17.pdf", visa),
+            ("AAPL/2010/page_9.pdf", [["Cash", "$5"]]),
+            ("V/2008/page_17.pdf", visa),
+        ],
+    )
+    visa_pdf = "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_17.pdf"
+    apple_pdf = "t2-ragbench/data/FinQA/dev/pdf/AAPL/2010/page_9.pdf"
+    write_hash_lists(tmp_path, {visa_pdf: "1" * 64, apple_pdf: "2" * 64})
+
+    assert load_finqa_pages(tmp_path, "dev") == [
+        FinqaPage(
+            id="V/2008/page_17.pdf",
+            pdf=visa_pdf,
+            pdf_sha256="1" * 64,
+            table=(("", "2008"), ("Visa Inc.(1)", "$2,457")),
+        ),
+        FinqaPage(
+            id="AAPL/2010/page_9.pdf",
+            pdf=apple_pdf,
+            pdf_sha256="2" * 64,
+            table=(("Cash", "$5"),),
+        ),
+    ]
+
+
+def test_load_finqa_pages_names_every_missing_pdf(tmp_path: Path) -> None:
+    write_finqa_dev(
+        tmp_path,
+        [(f"V/2008/page_{n}.pdf", [["Cash", "$5"]]) for n in (1, 2, 1, 3)],
+    )
+    pdf = "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_2.pdf"
+    write_hash_lists(tmp_path, {pdf: "2" * 64})
+
+    with pytest.raises(ValueError) as error:
+        load_finqa_pages(tmp_path, "dev")
+    # Page 1 has two questions, but is named once.
+    assert str(error.value) == (
+        "PDF missing for FinQA dev pages: "
+        "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_1.pdf, "
+        "t2-ragbench/data/FinQA/dev/pdf/V/2008/page_3.pdf"
+    )
 
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -698,6 +780,73 @@ def test_committed_split_file_has_two_halves_of_16() -> None:
     assert not set(data["dev"]) & set(data["test"])
 
 
+TATDQA_PDF = "t2-ragbench/data/TAT-DQA/train/raw/04a4cfa32e696e948e40d5555f3d039c.pdf"
+
+
+def write_page_breaks(folder: Path, entries: list[dict[str, Any]]) -> Path:
+    file = folder / "page_breaks.yaml"
+    file.write_text(yaml.safe_dump(entries))
+    return file
+
+
+def a_break(pdf: str = TATDQA_PDF, **fields: Any) -> dict[str, Any]:
+    """A page break as the labels file lists it."""
+    return {
+        "pdf": pdf,
+        "page": 1,
+        "continues": True,
+        "reason": "Page 2 repeats the column headings.",
+        **fields,
+    }
+
+
+def test_load_page_breaks(tmp_path: Path) -> None:
+    write_hash_lists(tmp_path, {TATDQA_PDF: "1" * 64})
+    file = write_page_breaks(tmp_path, [a_break()])
+
+    assert load_page_breaks(tmp_path, file) == [
+        PageBreak(
+            pdf=TATDQA_PDF,
+            pdf_sha256="1" * 64,
+            page=1,
+            continues=True,
+            reason="Page 2 repeats the column headings.",
+        )
+    ]
+
+
+def test_load_page_breaks_names_every_missing_pdf(tmp_path: Path) -> None:
+    write_hash_lists(tmp_path, {TATDQA_PDF: "1" * 64})
+    gone = [f"t2-ragbench/data/TAT-DQA/dev/raw/{n}.pdf" for n in (1, 2)]
+    file = write_page_breaks(tmp_path, [a_break(gone[0]), a_break(), a_break(gone[1])])
+
+    with pytest.raises(ValueError) as error:
+        load_page_breaks(tmp_path, file)
+    assert str(error.value) == (
+        f"PDF missing for labelled page breaks: {gone[0]}, {gone[1]}"
+    )
+
+
+def test_a_page_break_with_an_unknown_field_stops(tmp_path: Path) -> None:
+    write_hash_lists(tmp_path, {TATDQA_PDF: "1" * 64})
+    file = write_page_breaks(tmp_path, [a_break(merged=True)])
+
+    with pytest.raises(ValidationError, match="merged"):
+        load_page_breaks(tmp_path, file)
+
+
+def test_committed_page_breaks() -> None:
+    entries = yaml.safe_load((REPOSITORY / PAGE_BREAKS).read_text())
+    assert len(entries) == 50
+    assert len({(e["pdf"], e["page"]) for e in entries}) == 50
+    # Labels tune the merge rules, so none comes from test.
+    assert all(
+        re.match(r"t2-ragbench/data/TAT-DQA/(train|dev)/", e["pdf"]) for e in entries
+    )
+    for entry in entries:
+        PageBreak.model_validate({**entry, "pdf_sha256": "0" * 64})
+
+
 def test_benchmark_counts(tmp_path: Path) -> None:
     write_hash_lists(
         tmp_path,
@@ -707,12 +856,12 @@ def test_benchmark_counts(tmp_path: Path) -> None:
             "t2-ragbench/data/TAT-DQA/train/raw/d4.pdf": "a" * 64,
             "t2-ragbench/data/TAT-DQA/dev/raw/c3.pdf": "c" * 64,
             "financebench/pdfs/X_2022_10K.pdf": "d" * 64,
-            "parsebench/docs/table/t1.pdf": "e" * 64,
+            "parsebench-2/tables/t1.pdf": "e" * 64,
         },
     )
     documents = {"a" * 64, "c" * 64, "f" * 64}
 
     assert benchmark_counts(tmp_path, documents) == (
-        {"finqa": 1, "tatdqa": 2, "financebench": 0, "parsebench": 0},
+        {"finqa": 1, "tatdqa": 2, "financebench": 0, "parsebench2": 0},
         1,
     )

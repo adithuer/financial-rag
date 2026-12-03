@@ -1,0 +1,220 @@
+# Page breaks in TAT-DQA, labelled by hand for the merge evaluation (step 12).
+#
+# Each entry is a break in one PDF: `page` N is the break between pages N and
+# N+1. The question: is the first table on page N+1 the rest of the last table
+# on page N?
+# - continues: true: it starts without column headings of its own, or repeats
+#   page N's (a different unit line allowed).
+# - continues: false: it is another table. Text or a title comes between the
+#   two, it has its own intro, or its column headings differ from page N's,
+#   such as another date, or "As of" instead of "Year Ended".
+#
+# Chosen on 2026-12-03 from TAT-DQA's train and dev splits; test stays out,
+# because the merge rules are tuned on these labels. Candidates: each break
+# where Docling 2.148.0 (OCR off) finds a table on both pages; one per PDF
+# content, because TAT-DQA stores some PDFs under several names, and none whose
+# PDF test also has: 180 breaks. Chosen: the 6 the merge rules join today, and
+# 44 of the other 174, drawn with random.Random(20261203).sample() from the
+# list sorted by path and page. The seed was fixed before the draw.
+# Pre-labelled by Claude from images of both pages; reviewed by hand on 2026-12-03.
+
+- pdf: t2-ragbench/data/TAT-DQA/dev/raw/08d181cb5431f91d9495afa4989d0906.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second has its own intro and other headings."
+- pdf: t2-ragbench/data/TAT-DQA/dev/raw/525032451ab45a3ba6d2629c06d68d1d.pdf
+  page: 1
+  continues: false
+  reason: "The second table has its own intro: percentages of sales, not amounts."
+- pdf: t2-ragbench/data/TAT-DQA/dev/raw/58b58094569a43f8804e831c5cda5189.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (deferred tax components) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/dev/raw/98229d3df2dfc64e05b4e24cc68afd23.pdf
+  page: 1
+  continues: false
+  reason: "Text and the heading Taxes come between; the second is the tax table."
+- pdf: t2-ragbench/data/TAT-DQA/dev/raw/e75ae83697fa878824fb62a150fa6d92.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (Monte Carlo assumptions) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/dev/raw/ebe506af4513b9a66648736a121cf46b.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (revenue by type) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/04a4cfa32e696e948e40d5555f3d039c.pdf
+  page: 1
+  continues: true
+  reason: "Page 2 repeats the column headings (year ended March 31, 2019 to 2015; only the unit line differs) and continues the selected financial data."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/0a0730b9bf3f3cd3912637b526c19284.pdf
+  page: 1
+  continues: false
+  reason: "The second part has its own headings: August 31 (balance sheet data) instead of Fiscal Year Ended August 31."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/13f24145ffd39eb820e2c7eba93092aa.pdf
+  page: 1
+  continues: false
+  reason: "Footnotes and text after the first table; the second (lease payments) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/19f52fa900333993482eeb14d100383a.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second has its own title (Telecommunications Segment)."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/1a37b494b23aa4141a5af34a3eada6a6.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (unrecognized tax benefits) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/1e092f2ca92d0e7f8c61e090e188f9a1.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second follows the heading 26. Commitments and Contingencies."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/21e64e01b3ff7d6ab158c45a60334d31.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (income per share) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/2a9b16e2b46bff4730618cb742984bb2.pdf
+  page: 1
+  continues: false
+  reason: "Text and Note 4 after the first table; the second has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/46f624d324e3d90735980c67ef471bc5.pdf
+  page: 1
+  continues: false
+  reason: "The second part has its own headings: December 31 (balance sheet data) instead of Years Ended December 31."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/510a77e698fdab804256fe83f5ff2840.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (cloud services) is in its own section."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/560743d83ad13d6524d1a923e1d38ee7.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (asset allocation) has its own intro and headings."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/56ca81e6bf0a99c20a0e513dbc39a42a.pdf
+  page: 1
+  continues: false
+  reason: "The second table has its own intro: fair values at December 31, 2018, not 2019."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/5c3e9db82ffba38ca82711688c02cf25.pdf
+  page: 1
+  continues: false
+  reason: "Footnotes and text after the first table; the second's intro ends page 129."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/5dbc7afefe90b48075b01030c68483cf.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (earnings per share) is in another section."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/6a47601c0f2b78afde6e0c26d8c27b54.pdf
+  page: 1
+  continues: false
+  reason: "Footnotes after the first table; the second has its own intro and headings."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/6aabe64413e6bf7484ce4a0d477f99ef.pdf
+  page: 1
+  continues: false
+  reason: "Text and Item 6 after the first table; the second is the selected financial data."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/6e0682cc9af92b187176077179e751a2.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (asset retirement obligations) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/737ad053040ae54cfdf6c14b825428c7.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (service revenue) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/79a521a0ba6c16e11240cb03530ef817.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second follows the heading Other income (expense)."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/880c1e63bbd51423025e4b4b001169ef.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (cash flow) is in another section."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/98adff019aef2f8f667c5670630ed6c5.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (net pool performance) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/a0b02c1ac8cb3ff4ab3e983adc795205.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (effect of derivatives) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/a31b6740733459623ca89306c2331a84.pdf
+  page: 1
+  continues: false
+  reason: "Footnotes and text after the first table; the second has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/a5493787ffdcbf05623bd79841d23499.pdf
+  page: 1
+  continues: false
+  reason: "Text and the heading Note 12 come between; same columns, but another note."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/a9297a8ac23b5d78bae0710a02b0517f.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (notional amounts) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/ae120730d04bebc8f21a918bb3b819a4.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second has its own title (Energy Segment)."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/bd29620f7d7850999139df2862655dbd.pdf
+  page: 2
+  continues: false
+  reason: "The second part has its own headings: As of December 31 (balance sheet data) instead of Year Ended December 31."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/c110769e52447609cdcf7ada885a4046.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (unrecognized tax benefits) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/c1ea9583a2076e5a59be90e641285666.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (other intangible assets) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/c2d46f41f72b41eb2ba0a02cf88f8d70.pdf
+  page: 1
+  continues: false
+  reason: "The second part has its own headings for another date: April 27, 2018 instead of April 26, 2019."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/c6d7b14d0569c4ca51ec15b48dc4fb20.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (cross-currency swaps) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/c877b44c7357d54a1b01371ec0018ce4.pdf
+  page: 1
+  continues: false
+  reason: "The second table has its own intro and other headings (equity compensation plans)."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/cdcde63a2ea2379468b9fc3ee64fddfa.pdf
+  page: 1
+  continues: false
+  reason: "The second table has its own intro and other headings (impact of ASC 606)."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/ce72d0587552683af2b3ed07bed83f5c.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (LTIP shares) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/d4bc7d18d18f35a8747a085abe610f8d.pdf
+  page: 1
+  continues: false
+  reason: "The second part has its own headings for another year: 2018 instead of 2019."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/d85b78c5c7a6b9113cc18664e2e6f48f.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (TSR assumptions) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/d8ce2c7a084019890903dfe294114857.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (net pension expense) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/daba9e3481c47ce68a5b833a8c0f0570.pdf
+  page: 1
+  continues: false
+  reason: "The second table has its own intro and other headings (effects on OCI)."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/ee1eed2134d636ed489076d09216b98b.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second (deferred tax) has its own intro."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/f0907434ea856c944a295ae26fa01dcc.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second follows the heading Interest rate swaps."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/f240b82a1c6437394931e50aec32bb00.pdf
+  page: 1
+  continues: false
+  reason: "The second table has its own intro: plan assets in dollars, not the target allocation."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/f3c18ed49e6b3e412f947d37f66c9741.pdf
+  page: 1
+  continues: false
+  reason: "The second table follows text and the heading 3. Selling expenses."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/f9875d45470e4fc181aa4f4be7707681.pdf
+  page: 1
+  continues: false
+  reason: "Text after the first table; the second follows the heading 3. Fair Value."
+- pdf: t2-ragbench/data/TAT-DQA/train/raw/fa2653f4bd8b2ebfbab141ad405b299f.pdf
+  page: 1
+  continues: false
+  reason: "Footnotes and text after the first table; the second (tax rate) has its own intro."
