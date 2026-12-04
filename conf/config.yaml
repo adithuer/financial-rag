@@ -23,6 +23,25 @@ parsing:
   # text its check finds broken. conf/eval/ocr.yaml turns it on to measure that.
   ocr: false
 
+embeddings:
+  # TEI with bge-m3, as published by compose.yaml. In a container, the
+  # service's own address: http://embeddings:80.
+  url: http://localhost:8081
+
+chunking:
+  # Text chunks: paragraphs under one heading, up to this many tokens of the
+  # embedding model's tokenizer, without its special tokens. A longer paragraph
+  # is split at sentence ends.
+  text_tokens: 512
+  # No chunk is longer. A longer table is split between rows, and each part
+  # repeats its caption and heading; a row that doesn't fit with them stops
+  # the document instead of being cut off.
+  max_tokens: 1024
+  # whole: each table is searched as a whole (or in parts, if it's long).
+  # rows: each data row is a chunk with the caption and heading, and the whole
+  # table is stored too, not searched; step 17 compares the two.
+  tables: whole
+
 # Folder with the original PDFs; the app only reads it. A relative path starts at
 # the working directory. In a container, the absolute path of the read-only mount.
 archive_root: .data/archive/

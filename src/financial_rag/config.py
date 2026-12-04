@@ -34,6 +34,16 @@ class ParsingSettings(BaseModel):
     ocr: bool
 
 
+class EmbeddingsSettings(BaseModel):
+    url: str
+
+
+class ChunkingSettings(BaseModel):
+    text_tokens: int
+    max_tokens: int
+    tables: Literal["whole", "rows"]
+
+
 class Settings(BaseSettings):
     # .env also holds the Docker Compose variables, which the app doesn't use.
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -42,6 +52,8 @@ class Settings(BaseSettings):
     database: DatabaseSettings
     llm: LlmSettings
     parsing: ParsingSettings
+    embeddings: EmbeddingsSettings
+    chunking: ChunkingSettings
     # Stored document paths are relative to it. Not checked here, so commands
     # that don't read the archive also run where the folder doesn't exist.
     archive_root: Path

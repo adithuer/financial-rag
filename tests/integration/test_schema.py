@@ -11,6 +11,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, delete, func, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 
 from financial_rag.config import Settings
 from financial_rag.db.migrate import alembic_config, include_name
@@ -168,7 +169,11 @@ async def round_trip(settings: Settings) -> None:
                 ),
                 Chunk(
                     document_id=document.id,
+                    position=0,
+                    kind="text",
                     page=6,
+                    page_to=6,
+                    searchable=True,
                     context="Muster AG, balance sheet, 2023",
                     text="Inventories are valued at cost.",
                     embedding=embedding,
@@ -200,6 +205,51 @@ async def round_trip(settings: Settings) -> None:
 
 def test_round_trip_with_vector_and_cascade(migrated: Settings) -> None:
     asyncio.run(round_trip(migrated))
+
+
+def chunk_at(document_id: int, position: int) -> Chunk:
+    return Chunk(
+        document_id=document_id,
+        position=position,
+        kind="table",
+        page=1,
+        page_to=2,
+        table_index=0,
+        searchable=True,
+        context="",
+        text="| Total | 94 |",
+    )
+
+
+async def repeat_position(settings: Settings) -> None:
+    engine = create_engine(settings)
+    sessions = create_sessionmaker(engine)
+    try:
+        async with sessions.begin() as session:
+            documents = [
+                Document(
+                    sha256=str(i) * 64,
+                    file_path=f"{i}.pdf",
+                    file_size=1,
+                    file_mtime=datetime(2026, 12, 3, tzinfo=UTC),
+                    status="registered",
+                )
+                for i in range(2)
+            ]
+            session.add_all(documents)
+            await session.flush()
+            # The same position in two documents is fine.
+            session.add_all([chunk_at(document.id, 0) for document in documents])
+
+        with pytest.raises(IntegrityError, match="ix_chunks_document_id_position"):
+            async with sessions.begin() as session:
+                session.add(chunk_at(documents[0].id, 0))
+    finally:
+        await engine.dispose()
+
+
+def test_a_position_is_unique_within_its_document(migrated: Settings) -> None:
+    asyncio.run(repeat_position(migrated))
 
 
 def test_aliases_move_between_array_and_table(settings: Settings) -> None:

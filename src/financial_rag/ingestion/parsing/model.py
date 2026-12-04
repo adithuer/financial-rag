@@ -40,12 +40,15 @@ class Cell(BaseModel):
     page: int
     # Docling allows a cell without one.
     box: Box | None
+    # Docling marks it as a column heading (its column_header flag).
+    header: bool
 
 
 class Table(BaseModel):
     """One table, merged from its parts if it continues across pages.
 
-    Row 0 is the header row. Empty positions have no cell.
+    Its heading rows are the leading rows with a cell Docling marks as a column
+    heading. Empty positions have no cell.
     """
 
     num_rows: int

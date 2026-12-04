@@ -45,6 +45,7 @@ markers = [
     "integration: needs something outside the code, such as Docker or model files",
     "docling: needs Docling's models (make models)",
     "llm: needs a running language model",
+    "tei: needs the embeddings service from compose.yaml (make up)",
 ]
 
 [tool.mypy]

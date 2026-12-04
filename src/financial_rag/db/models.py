@@ -158,13 +158,28 @@ class ConceptMap(Base):
 
 class Chunk(Base):
     __tablename__ = "chunks"
+    __table_args__ = (
+        # One order per document; also serves as the index for document_id.
+        Index("ix_chunks_document_id_position", "document_id", "position", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     document_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), index=True
+        BigInteger, ForeignKey("documents.id", ondelete="CASCADE")
     )
+    # Place in the document's reading order, from 0.
+    position: Mapped[int]
+    # "text", "table" (a whole table or a part of one) or "row" (step 14).
+    kind: Mapped[str]
+    # First and last page.
     page: Mapped[int]
-    # Metadata prefix: company, document type, year, section heading.
+    page_to: Mapped[int]
+    # Which table of the document, from 0; shared by all parts and rows of a
+    # table. Empty for text.
+    table_index: Mapped[int | None]
+    # False only for the whole table stored next to its rows in row mode.
+    searchable: Mapped[bool]
+    # Empty by default; step 17 may test adding company, year or heading here.
     context: Mapped[str]
     text: Mapped[str]
     # Filled by the embedding step after the chunk is stored.

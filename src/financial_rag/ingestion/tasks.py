@@ -49,7 +49,7 @@ async def process_document(
     # Never parse a different file than the one that was registered: these are
     # the bytes that were hashed.
     if current == registered:
-        # TODO(step 11): the next stages use the parsed document.
+        # TODO(step 15): chunk (step 14) and embed the parsed document.
         await asyncio.to_thread(parser.parse, pdf)
 
     async with sessions.begin() as session:

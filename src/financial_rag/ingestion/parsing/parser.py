@@ -202,7 +202,7 @@ class TableExtractor:
         ]
 
     def _merge(self, doc: DoclingDocument, parts: list[TableItem]) -> Table:
-        """Join table parts; the first grid row is the header (docling's header flags are unreliable)."""
+        """Join table parts; a later part leaves out the heading rows it repeats."""
         cells = _cells(doc, parts[0], skip=0, start=0)
         num_rows = parts[0].data.num_rows
         for prev, curr in itertools.pairwise(parts):
@@ -331,6 +331,7 @@ def _cells(doc: DoclingDocument, part: TableItem, skip: int, start: int) -> list
             text=c.text,
             page=page,
             box=_box(c.bbox, height) if c.bbox else None,
+            header=c.column_header,
         )
         for c in part.data.table_cells
         if c.start_row_offset_idx >= skip

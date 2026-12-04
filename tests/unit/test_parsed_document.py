@@ -51,9 +51,10 @@ def test_text_box_is_measured_from_the_top_left() -> None:
     assert block.box == Box(left=50, top=100, right=300, bottom=112)
 
 
-def test_table_cells_keep_text_position_and_page() -> None:
+def test_table_cells_keep_text_position_page_and_header_flag() -> None:
     doc = new_document(pages=1)
-    add_table(doc, 1, [["in CHF", "2024"], ["Flüssige Mittel", "1'200"]], top=100)
+    rows = [["in CHF", "2024"], ["Flüssige Mittel", "1'200"]]
+    add_table(doc, 1, rows, top=100, header_rows=1)
 
     [table] = to_parsed_document(doc).items
 
@@ -65,7 +66,14 @@ def test_table_cells_keep_text_position_and_page() -> None:
             bottom=120 + 20 * row,
         )
         return Cell(
-            row=row, col=col, row_span=1, col_span=1, text=text, page=1, box=box
+            row=row,
+            col=col,
+            row_span=1,
+            col_span=1,
+            text=text,
+            page=1,
+            box=box,
+            header=row == 0,
         )
 
     assert table == Table(

@@ -69,6 +69,7 @@ def cell(
         text=text,
         page=page,
         box=None,
+        header=False,
     )
 
 

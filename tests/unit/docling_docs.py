@@ -73,10 +73,12 @@ def add_table(
     col_spans: dict[tuple[int, int], int] | None = None,
     cell_width: float = CELL_WIDTH,
     caption_above: str | None = None,
+    header_rows: int = 0,
 ) -> TableItem:
     """A table with one cell per non-empty string; an empty string leaves the position empty.
 
     `col_spans` maps (row, column) to the number of columns that cell spans.
+    The cells of the first `header_rows` rows are marked as column headings.
     `caption_above` is a line printed above the table that Docling pulled into
     the empty top-left cell: on its own line, 6 points above the first row.
     """
@@ -112,6 +114,7 @@ def add_table(
                     start_col_offset_idx=c,
                     end_col_offset_idx=c + span,
                     col_span=span,
+                    column_header=r < header_rows,
                     bbox=BoundingBox(
                         l=LEFT + cell_width * c,
                         t=top + CELL_HEIGHT * r,

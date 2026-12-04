@@ -37,6 +37,12 @@ def test_facts_has_screening_index() -> None:
     assert ["concept_id", "period_end"] in columns
 
 
+def test_chunk_positions_are_unique_per_document() -> None:
+    (index,) = TABLES["chunks"].indexes
+    assert [column.name for column in index.columns] == ["document_id", "position"]
+    assert index.unique
+
+
 def ondelete(table: Table, column: str) -> str | None:
     (fk,) = table.columns[column].foreign_keys
     return fk.ondelete

@@ -14,6 +14,8 @@ VALID_YAML = (
     "database:\n  host: localhost\n  port: 5432\n"
     "llm:\n  model: qwen3:4b\n"
     "parsing:\n  ocr: false\n"
+    "embeddings:\n  url: http://localhost:8081\n"
+    "chunking:\n  text_tokens: 512\n  max_tokens: 1024\n  tables: whole\n"
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"
@@ -48,6 +50,10 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.database.port == 5432
     assert settings.llm.model == "qwen3:4b"
     assert settings.parsing.ocr is False
+    assert settings.embeddings.url == "http://localhost:8081"
+    assert settings.chunking.text_tokens == 512
+    assert settings.chunking.max_tokens == 1024
+    assert settings.chunking.tables == "whole"
     assert settings.archive_root == Path(".data/archive")
     assert settings.docling_models == Path(".data/models/docling")
     assert settings.parsed_root == Path(".data/parsed")

@@ -58,6 +58,8 @@ def check_table(table: Table, want: dict[str, Any]) -> None:
     pages = [cell.page for cell in table.cells]
     assert (min(pages), max(pages)) == (want["page_from"], want["page_to"])
     assert table.num_rows == 1 + len(want["rows"])
+    # Docling marks the heading row's cells, and no others.
+    assert {cell.row for cell in table.cells if cell.header} == {0}
 
     cells = {(cell.row, cell.col): cell for cell in table.cells}
     labels = [cells[row, 0].text for row in range(1, table.num_rows)]
