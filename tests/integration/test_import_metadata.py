@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
-from financial_rag.db.models import Company, Document
+from financial_rag.db.models import EMBEDDING_DIM, Chunk, Company, Document
 from financial_rag.ingestion.documents import MISSING, SUPERSEDED
 from financial_rag.ingestion.importer import ImportResult, import_archive
 from financial_rag.ingestion.metadata import (
@@ -167,6 +167,68 @@ def test_changed_row_replaces_the_metadata(migrated: Settings, archive: Path) ->
     assert stored(migrated) == expected() | {
         "de_basic.pdf": Stored("Muster Holding AG", None, 2025)
     }
+
+
+def add_chunks(settings: Settings, file_paths: list[str]) -> None:
+    """Two chunks for each document, with its company, as the worker stores them."""
+
+    async def write(session: AsyncSession) -> None:
+        documents = await session.scalars(
+            select(Document).where(Document.file_path.in_(file_paths))
+        )
+        session.add_all(
+            Chunk(
+                document_id=document.id,
+                company_id=document.company_id,
+                position=position,
+                kind="text",
+                page=1,
+                page_to=1,
+                table_index=None,
+                searchable=True,
+                context="",
+                text="Text",
+                embedding=[0.0] * EMBEDDING_DIM,
+            )
+            for document in documents
+            for position in range(2)
+        )
+
+    in_transaction(settings, write)
+
+
+def chunk_companies(settings: Settings) -> dict[str, list[str | None]]:
+    """file_path -> the company of each of its document's chunks."""
+
+    async def read(session: AsyncSession) -> Any:
+        rows = await session.execute(
+            select(Document.file_path, Company.name)
+            .join(Chunk, Chunk.document_id == Document.id)
+            .outerjoin(Company, Company.id == Chunk.company_id)
+            .order_by(Document.file_path, Chunk.position)
+        )
+        companies: dict[str, list[str | None]] = {}
+        for path, name in rows:
+            companies.setdefault(path, []).append(name)
+        return companies
+
+    return in_transaction(settings, read)
+
+
+def test_a_changed_company_is_copied_to_the_chunks(
+    migrated: Settings, archive: Path
+) -> None:
+    run_import(migrated, archive)
+    add_chunks(migrated, ["de_basic.pdf", "en_group.pdf"])
+    before = chunk_companies(migrated)
+    changed = METADATA | {"de_basic.pdf": DocumentMetadata(company="Muster Holding AG")}
+
+    run_import(migrated, archive, changed)
+
+    assert chunk_companies(migrated) == before | {
+        "de_basic.pdf": ["Muster Holding AG", "Muster Holding AG"]
+    }
+    assert before["de_basic.pdf"] == [METADATA["de_basic.pdf"].company] * 2
 
 
 def test_import_without_metadata_keeps_it(migrated: Settings, archive: Path) -> None:

@@ -256,8 +256,12 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
         assert isinstance(parser, FakeParser)
         calls.append(("run_worker", settings.postgres_db))
 
+    def fake_check_embeddings(settings: Settings) -> None:
+        calls.append("check_embeddings")
+
     monkeypatch.setattr(parser_module, "Parser", FakeParser)
     monkeypatch.setattr(cli, "run_worker", fake_run_worker)
+    monkeypatch.setattr(cli, "_check_embeddings", fake_check_embeddings)
     return calls
 
 
@@ -268,6 +272,7 @@ def test_worker_command_loads_the_models_before_it_starts(
 
     assert result.exit_code == 0
     assert worker_calls == [
+        "check_embeddings",
         (Path(".data/models/docling"), Path(".data/parsed"), False),
         "load_models",
         ("run_worker", "test-db"),
@@ -449,3 +454,18 @@ def test_import_missing_archive() -> None:
     assert result.exit_code == 1
     assert "Archive error" in result.stderr
     assert ".data" in result.stderr
+
+
+def test_worker_command_does_not_start_without_the_embeddings_service(
+    worker_calls: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreachable(settings: Settings) -> None:
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr(cli, "_check_embeddings", unreachable)
+    result = runner.invoke(cli.app, ["worker"])
+
+    assert result.exit_code == 1
+    assert result.stderr == "Embeddings service error: Connection refused\n"
+    # Stopped before loading the models, which takes seconds.
+    assert worker_calls == []

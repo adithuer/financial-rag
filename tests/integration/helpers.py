@@ -1,30 +1,119 @@
 """Helpers for the integration tests; fixtures are in conftest.py."""
 
 import asyncio
+import contextlib
+import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
-from financial_rag.db.models import Document
+from financial_rag.db.models import EMBEDDING_DIM, Document
 from financial_rag.db.session import create_engine, create_sessionmaker
-from financial_rag.ingestion.parsing.model import ParsedDocument
+from financial_rag.ingestion.parsing.model import (
+    Box,
+    Cell,
+    ParsedDocument,
+    Table,
+    TextBlock,
+)
+from financial_rag.ingestion.queue import run_worker
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "pdfs"
+BOX = Box(left=0, top=0, right=1, bottom=1)
 
 
 class FakeParser:
-    """Stands in for Parser, so a test needs no models; keeps the bytes it was given."""
+    """Stands in for Parser, so a test needs no models; keeps the bytes it was
+    given and returns `document`, by default one without text or tables."""
 
-    def __init__(self) -> None:
+    def __init__(self, document: ParsedDocument | None = None) -> None:
         self.parsed: list[bytes] = []
+        self.document = document or ParsedDocument(pages=[], items=[])
 
     def parse(self, pdf: bytes) -> ParsedDocument:
         self.parsed.append(pdf)
-        return ParsedDocument(pages=[], items=[])
+        return self.document
+
+
+def report(sections: int) -> ParsedDocument:
+    """`sections` headed paragraphs, then a table with a heading row and two rows."""
+    items: list[TextBlock | Table] = []
+    for i in range(sections):
+        items += [
+            TextBlock(
+                label="section_header",
+                text=f"Note {i}",
+                page=1,
+                box=BOX,
+                furniture=False,
+            ),
+            TextBlock(
+                label="text",
+                text=f"Revenue grew in segment {i}.",
+                page=1,
+                box=BOX,
+                furniture=False,
+            ),
+        ]
+    rows = [["", "2024"], ["Revenue", "100"], ["Net income", "40"]]
+    cells = [
+        Cell(
+            row=r,
+            col=c,
+            row_span=1,
+            col_span=1,
+            text=cell,
+            page=2,
+            box=None,
+            header=r == 0,
+        )
+        for r, row in enumerate(rows)
+        for c, cell in enumerate(row)
+    ]
+    items.append(Table(num_rows=3, num_cols=2, cells=cells))
+    return ParsedDocument(pages=[], items=items)
+
+
+class FakeTei:
+    """Stands in for the embeddings service: one token per word, and a vector whose
+    first value is the text's number of words. Keeps the texts of each /embed request.
+
+    `fail_at` is the /embed request, from 1, that fails. `while_embedding` runs
+    in a thread during the first /embed request, as another process would.
+    """
+
+    def __init__(
+        self,
+        fail_at: int | None = None,
+        while_embedding: Callable[[], object] | None = None,
+    ) -> None:
+        self.embedded: list[list[str]] = []
+        self.fail_at = fail_at
+        self.while_embedding = while_embedding
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(self._handle), base_url="http://tei"
+        )
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        texts: list[str] = json.loads(request.content)["inputs"]
+        if request.url.path == "/tokenize":
+            tokens = [[{"id": 0, "text": word} for word in t.split()] for t in texts]
+            return httpx.Response(200, json=tokens)
+        assert request.url.path == "/embed"
+        self.embedded.append(texts)
+        if self.while_embedding and len(self.embedded) == 1:
+            await asyncio.to_thread(self.while_embedding)
+        if len(self.embedded) == self.fail_at:
+            return httpx.Response(500, json={"error": "fake failure"})
+        vectors = [[float(len(t.split()))] + [0.0] * (EMBEDDING_DIM - 1) for t in texts]
+        return httpx.Response(200, json=vectors)
 
 
 def in_transaction[T](
@@ -66,3 +155,34 @@ def jobs(settings: Settings) -> list[tuple[str, int]]:
         return [tuple(row) for row in rows]
 
     return in_transaction(settings, read)
+
+
+async def run_worker_until(
+    settings: Settings,
+    parser: Any,
+    done: Callable[[AsyncSession], Awaitable[bool]],
+    timeout: float = 5,
+) -> None:
+    """Run a worker with `parser` until done() is true, then cancel it, which
+    stops it cleanly."""
+    worker = asyncio.create_task(run_worker(settings, parser))
+    engine = create_engine(settings)
+    try:
+        async with asyncio.timeout(timeout):
+            while True:
+                async with create_sessionmaker(engine)() as session:
+                    if await done(session):
+                        break
+                if worker.done():
+                    worker.result()  # raises the worker's error, if any
+                    raise AssertionError("The worker stopped on its own")
+                await asyncio.sleep(0.1)
+    finally:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
+        await engine.dispose()
+
+
+async def all_processed(session: AsyncSession) -> bool:
+    return set(await session.scalars(select(Document.status))) == {"processed"}

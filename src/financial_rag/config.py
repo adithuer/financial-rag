@@ -36,6 +36,7 @@ class ParsingSettings(BaseModel):
 
 class EmbeddingsSettings(BaseModel):
     url: str
+    timeout_seconds: float
 
 
 class ChunkingSettings(BaseModel):

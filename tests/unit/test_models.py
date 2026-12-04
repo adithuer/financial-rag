@@ -38,7 +38,11 @@ def test_facts_has_screening_index() -> None:
 
 
 def test_chunk_positions_are_unique_per_document() -> None:
-    (index,) = TABLES["chunks"].indexes
+    (index,) = [
+        index
+        for index in TABLES["chunks"].indexes
+        if index.name == "ix_chunks_document_id_position"
+    ]
     assert [column.name for column in index.columns] == ["document_id", "position"]
     assert index.unique
 
@@ -55,6 +59,7 @@ def test_cascade_only_where_a_row_belongs_to_its_parent() -> None:
     assert ondelete(TABLES["review_items"], "document_id") == "CASCADE"
     assert ondelete(TABLES["company_aliases"], "company_id") == "CASCADE"
     assert ondelete(TABLES["documents"], "company_id") is None
+    assert ondelete(TABLES["chunks"], "company_id") is None
     assert ondelete(TABLES["facts"], "concept_id") is None
     assert ondelete(TABLES["concepts"], "parent_id") is None
     assert ondelete(TABLES["concept_map"], "concept_id") is None

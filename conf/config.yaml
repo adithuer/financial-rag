@@ -27,6 +27,10 @@ embeddings:
   # TEI with bge-m3, as published by compose.yaml. In a container, the
   # service's own address: http://embeddings:80.
   url: http://localhost:8081
+  # How long to wait for one request of up to 32 texts. On the development
+  # laptop's CPU, 32 chunks of about 850 tokens took 77-100 s, and a second
+  # worker's requests wait in the same queue. A GPU is far faster.
+  timeout_seconds: 300
 
 chunking:
   # Text chunks: paragraphs under one heading, up to this many tokens of the
@@ -51,7 +55,9 @@ archive_root: .data/archive/
 docling_models: .data/models/docling/
 
 # Docling's output, one <sha256 of the PDF>.json.gz per document, so later
-# stages can run again without parsing. Never inside archive_root.
+# stages can run again without parsing. Never inside archive_root. After a
+# Docling upgrade, use a new folder: the names don't say which Docling wrote
+# the files, so the old output would be used again.
 parsed_root: .data/parsed/
 
 # Public benchmark data that `financial-rag benchmarks download` saves, one

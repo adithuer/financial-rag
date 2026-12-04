@@ -7,6 +7,7 @@ library changes this file and the migration that creates its tables.
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
+import httpx
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
 from procrastinate.types import JSONDict
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +39,12 @@ async def process_document_job(context: JobContext, document_id: int) -> None:
     worker = context.additional_context
     try:
         await process_document(
-            worker["sessions"], worker["archive_root"], worker["parser"], document_id
+            worker["sessions"],
+            worker["archive_root"],
+            worker["parser"],
+            worker["chunking"],
+            worker["tei"],
+            document_id,
         )
     except Exception as error:
         # job.attempts counts the earlier runs; RetryStrategy stops retrying
@@ -66,7 +72,8 @@ async def enqueue(session: AsyncSession, document_ids: Collection[int]) -> None:
 
 
 async def run_worker(settings: Settings, parser: "Parser") -> None:
-    """Process queued jobs one at a time until stopped, all with the same parser.
+    """Process queued jobs one at a time until stopped, all with the same parser
+    and the same client for the embeddings service.
 
     SIGINT (Ctrl+C), SIGTERM or cancelling the task lets the running job
     finish, then returns.
@@ -85,15 +92,21 @@ async def run_worker(settings: Settings, parser: "Parser") -> None:
     )
     engine = create_engine(settings)
     try:
-        with app.replace_connector(connector) as worker_app:
-            async with worker_app.open_async():
-                await worker_app.run_worker_async(
-                    concurrency=1,
-                    additional_context={
-                        "sessions": create_sessionmaker(engine),
-                        "archive_root": settings.archive_root,
-                        "parser": parser,
-                    },
-                )
+        async with httpx.AsyncClient(
+            base_url=settings.embeddings.url,
+            timeout=settings.embeddings.timeout_seconds,
+        ) as tei:
+            with app.replace_connector(connector) as worker_app:
+                async with worker_app.open_async():
+                    await worker_app.run_worker_async(
+                        concurrency=1,
+                        additional_context={
+                            "sessions": create_sessionmaker(engine),
+                            "archive_root": settings.archive_root,
+                            "parser": parser,
+                            "chunking": settings.chunking,
+                            "tei": tei,
+                        },
+                    )
     finally:
         await engine.dispose()

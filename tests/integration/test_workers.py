@@ -1,6 +1,7 @@
 """Step 9's "Done when": two worker processes process each document exactly once.
 
-The workers run the real command, so they parse with Docling and its models.
+The workers run the real command, so they parse with Docling and its models
+and embed with the running embeddings service.
 """
 
 import hashlib
@@ -22,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import Settings
 from financial_rag.ingestion.importer import import_archive
 
-pytestmark = [pytest.mark.integration, pytest.mark.docling]
+pytestmark = [pytest.mark.integration, pytest.mark.docling, pytest.mark.tei]
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 # The console script of this environment, so the workers run the code under test.

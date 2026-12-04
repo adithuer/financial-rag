@@ -1,21 +1,25 @@
 """The job queue against a real Postgres: enqueue() and run_worker()."""
 
 import asyncio
-import contextlib
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import FakeParser, in_transaction, jobs, statuses
+from helpers import (
+    FakeParser,
+    all_processed,
+    in_transaction,
+    jobs,
+    run_worker_until,
+    statuses,
+)
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
 from financial_rag.db.models import Document
-from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion.importer import import_archive
-from financial_rag.ingestion.queue import RETRIES, enqueue, run_worker
+from financial_rag.ingestion.queue import RETRIES, enqueue
 
 pytestmark = pytest.mark.integration
 
@@ -34,35 +38,6 @@ def ids(migrated: Settings, archive: Path) -> list[int]:
         return sorted(await session.scalars(select(Document.id)))
 
     return in_transaction(migrated, work)
-
-
-async def run_worker_until(
-    settings: Settings,
-    done: Callable[[AsyncSession], Awaitable[bool]],
-    timeout: float = 5,
-) -> None:
-    """Run a worker until done() is true, then cancel it, which stops it cleanly."""
-    worker = asyncio.create_task(run_worker(settings, FakeParser()))
-    engine = create_engine(settings)
-    try:
-        async with asyncio.timeout(timeout):
-            while True:
-                async with create_sessionmaker(engine)() as session:
-                    if await done(session):
-                        break
-                if worker.done():
-                    worker.result()  # raises the worker's error, if any
-                    raise AssertionError("The worker stopped on its own")
-                await asyncio.sleep(0.1)
-    finally:
-        worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await worker
-        await engine.dispose()
-
-
-async def all_processed(session: AsyncSession) -> bool:
-    return set(await session.scalars(select(Document.status))) == {"processed"}
 
 
 async def none_registered(session: AsyncSession) -> bool:
@@ -99,7 +74,7 @@ def test_worker_processes_queued_documents_and_stops_cleanly(
 ) -> None:
     settings = settings_with_archive  # the import in ids queued every document
 
-    asyncio.run(run_worker_until(settings, all_processed))
+    asyncio.run(run_worker_until(settings, FakeParser(), all_processed))
 
     assert statuses(settings) == dict.fromkeys(ids, "processed")
     # A worker that stopped cleanly has unregistered itself.
@@ -119,7 +94,7 @@ def test_failing_document_is_retried_then_marked_failed(
     (settings.archive_root / "de_basic.pdf").unlink()
 
     # 1 + RETRIES attempts, RETRY_WAIT_SECONDS apart.
-    asyncio.run(run_worker_until(settings, none_registered, timeout=30))
+    asyncio.run(run_worker_until(settings, FakeParser(), none_registered, timeout=30))
 
     async def read(session: AsyncSession) -> Any:
         documents = await session.execute(

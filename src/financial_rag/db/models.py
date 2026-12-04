@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Identity,
@@ -161,11 +162,21 @@ class Chunk(Base):
     __table_args__ = (
         # One order per document; also serves as the index for document_id.
         Index("ix_chunks_document_id_position", "document_id", "position", unique=True),
+        # Search ranks searchable chunks by their vector (step 16).
+        CheckConstraint(
+            "embedding IS NOT NULL OR NOT searchable", name="searchable_has_embedding"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     document_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("documents.id", ondelete="CASCADE")
+    )
+    # A copy of the document's, so both searches can filter by company before
+    # they rank (step 16). The worker copies it under the document's lock, and
+    # an import that changes the document's company changes it here too.
+    company_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("companies.id"), index=True
     )
     # Place in the document's reading order, from 0.
     position: Mapped[int]
@@ -182,7 +193,8 @@ class Chunk(Base):
     # Empty by default; step 17 may test adding company, year or heading here.
     context: Mapped[str]
     text: Mapped[str]
-    # Filled by the embedding step after the chunk is stored.
+    # Stored with the chunk. Only searchable chunks have one: the whole table
+    # stored next to its rows in row mode is fetched by table_index, never ranked.
     # TODO(step 22): vector index (HNSW) and the tsv column for keyword search.
     embedding: Mapped[list[float] | None] = mapped_column(VECTOR(EMBEDDING_DIM))
 

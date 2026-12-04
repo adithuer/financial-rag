@@ -169,6 +169,7 @@ async def round_trip(settings: Settings) -> None:
                 ),
                 Chunk(
                     document_id=document.id,
+                    company_id=company.id,
                     position=0,
                     kind="text",
                     page=6,
@@ -207,7 +208,7 @@ def test_round_trip_with_vector_and_cascade(migrated: Settings) -> None:
     asyncio.run(round_trip(migrated))
 
 
-def chunk_at(document_id: int, position: int) -> Chunk:
+def chunk_at(document_id: int, position: int, searchable: bool = True) -> Chunk:
     return Chunk(
         document_id=document_id,
         position=position,
@@ -215,9 +216,20 @@ def chunk_at(document_id: int, position: int) -> Chunk:
         page=1,
         page_to=2,
         table_index=0,
-        searchable=True,
+        searchable=searchable,
         context="",
         text="| Total | 94 |",
+        embedding=[0.0] * EMBEDDING_DIM,
+    )
+
+
+def document_at(i: int) -> Document:
+    return Document(
+        sha256=str(i) * 64,
+        file_path=f"{i}.pdf",
+        file_size=1,
+        file_mtime=datetime(2026, 12, 3, tzinfo=UTC),
+        status="registered",
     )
 
 
@@ -226,16 +238,7 @@ async def repeat_position(settings: Settings) -> None:
     sessions = create_sessionmaker(engine)
     try:
         async with sessions.begin() as session:
-            documents = [
-                Document(
-                    sha256=str(i) * 64,
-                    file_path=f"{i}.pdf",
-                    file_size=1,
-                    file_mtime=datetime(2026, 12, 3, tzinfo=UTC),
-                    status="registered",
-                )
-                for i in range(2)
-            ]
+            documents = [document_at(i) for i in range(2)]
             session.add_all(documents)
             await session.flush()
             # The same position in two documents is fine.
@@ -250,6 +253,34 @@ async def repeat_position(settings: Settings) -> None:
 
 def test_a_position_is_unique_within_its_document(migrated: Settings) -> None:
     asyncio.run(repeat_position(migrated))
+
+
+async def chunks_without_vectors(settings: Settings) -> None:
+    engine = create_engine(settings)
+    sessions = create_sessionmaker(engine)
+    try:
+        async with sessions.begin() as session:
+            document = document_at(0)
+            session.add(document)
+            await session.flush()
+            # The whole table next to its rows in row mode: never ranked.
+            table = chunk_at(document.id, 0, searchable=False)
+            table.embedding = None
+            session.add(table)
+
+        with pytest.raises(IntegrityError, match="ck_chunks_searchable_has_embedding"):
+            async with sessions.begin() as session:
+                row = chunk_at(document.id, 1)
+                row.embedding = None
+                session.add(row)
+    finally:
+        await engine.dispose()
+
+
+def test_only_chunks_that_arent_searchable_can_lack_a_vector(
+    migrated: Settings,
+) -> None:
+    asyncio.run(chunks_without_vectors(migrated))
 
 
 def test_aliases_move_between_array_and_table(settings: Settings) -> None:

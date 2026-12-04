@@ -1,20 +1,28 @@
 """The pipeline for one document. The job queue runs it; this module doesn't know the queue."""
 
 import asyncio
+import functools
 import hashlib
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
+from sqlalchemy import delete, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from financial_rag.db.models import Document, ReviewItem
+from financial_rag.config import ChunkingSettings
+from financial_rag.db.models import Chunk, Document, ReviewItem
+from financial_rag.ingestion.chunking import Chunk as NewChunk
+from financial_rag.ingestion.chunking import chunk_document
 from financial_rag.ingestion.documents import (
     FAILED,
     PROCESSED,
     REGISTERED,
     SOURCE_CHANGED,
 )
+from financial_rag.ingestion.parsing.model import ParsedDocument
+from financial_rag.tei import count_tokens, embed
 
 if TYPE_CHECKING:
     # Not imported at runtime: it loads Docling, which takes seconds, and every
@@ -26,15 +34,29 @@ logger = logging.getLogger(__name__)
 # review_items.status of a new item.
 OPEN = "open"
 
+# Stored in documents.parser_version of every document this code processes.
+# Raise it when a document processed again would get other chunks or vectors:
+# a new Docling version, the merge rules, the chunker, the chunking settings or
+# the embedding model. `financial-rag reprocess --before <new version>` then
+# queues the documents processed before. After a Docling upgrade, also set a new
+# parsed_root: saved parser output is named only after the PDF's hash, so the
+# old output would be used again.
+PARSER_VERSION = 1
+
 
 async def process_document(
     sessions: async_sessionmaker[AsyncSession],
     archive_root: Path,
     parser: "Parser",
+    chunking: ChunkingSettings,
+    tei: httpx.AsyncClient,
     document_id: int,
 ) -> None:
-    """Run the pipeline stages for a registered document; skip any other.
+    """Parse, chunk and embed a registered document and store its chunks; skip
+    any other.
 
+    The new chunks replace the old ones in the transaction that sets the
+    document processed, so an error, also during embedding, stores nothing.
     A missing file raises FileNotFoundError, so the job is retried: a failed
     mount must not turn every document into a review item.
     """
@@ -43,14 +65,16 @@ async def process_document(
     if not _is_registered(document):
         return
 
-    # No transaction or lock during the slow part: parsing can take minutes.
+    # No transaction or lock during the slow part: parsing and embedding can
+    # take minutes.
     path, registered = document.file_path, document.sha256
     pdf, current = await asyncio.to_thread(_read, archive_root / path)
+    new: list[tuple[NewChunk, list[float] | None]] = []
     # Never parse a different file than the one that was registered: these are
     # the bytes that were hashed.
     if current == registered:
-        # TODO(step 15): chunk (step 14) and embed the parsed document.
-        await asyncio.to_thread(parser.parse, pdf)
+        parsed = await asyncio.to_thread(parser.parse, pdf)
+        new = await _embedded_chunks(parsed, chunking, tei)
 
     async with sessions.begin() as session:
         # Locked and checked again, so a concurrent import never loses its
@@ -82,8 +106,39 @@ async def process_document(
                 path,
             )
             return
+        await session.execute(delete(Chunk).where(Chunk.document_id == document.id))
+        if new:
+            await session.execute(
+                insert(Chunk),
+                [
+                    {
+                        **chunk.model_dump(),
+                        "document_id": document.id,
+                        # Read under the lock, so a concurrent import that
+                        # changes it either comes first or updates these chunks.
+                        "company_id": document.company_id,
+                        "context": "",
+                        "embedding": vector,
+                    }
+                    for chunk, vector in new
+                ],
+            )
         document.status = PROCESSED
+        document.parser_version = str(PARSER_VERSION)
     logger.info("Processed document %s", document_id)
+
+
+async def _embedded_chunks(
+    document: ParsedDocument, chunking: ChunkingSettings, tei: httpx.AsyncClient
+) -> list[tuple[NewChunk, list[float] | None]]:
+    """The document's chunks, each with its vector; only searchable chunks get one."""
+    chunks = await chunk_document(
+        document, chunking, functools.partial(count_tokens, tei)
+    )
+    vectors = iter(
+        await embed(tei, [chunk.text for chunk in chunks if chunk.searchable])
+    )
+    return [(chunk, next(vectors) if chunk.searchable else None) for chunk in chunks]
 
 
 def _is_registered(document: Document) -> bool:

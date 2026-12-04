@@ -18,7 +18,9 @@ services:
   # Text Embeddings Inference (TEI) on CPU.
   embeddings:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
-    # TODO(step 24): evaluate a larger --max-batch-tokens once memory allows (default 16384 needs ~11 GB).
+    # Also TEI's input limit: 2,048 tokens, enough for chunks of up to 1,024.
+    # 4,096 was slower on the development laptop's CPU and used 1.4 GB more
+    # (decisions.md, 2026-12-04); the default 16384 needs ~11 GB.
     command: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "2048"]
     volumes:
       - embeddings-models:/data
@@ -34,7 +36,7 @@ services:
 
   reranker:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
-    # TODO(step 24): evaluate a larger --max-batch-tokens once memory allows (default 16384 needs ~12 GB).
+    # TODO(step 18): evaluate a larger --max-batch-tokens once memory allows (default 16384 needs ~12 GB).
     command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-batch-tokens", "2048"]
     volumes:
       - reranker-models:/data

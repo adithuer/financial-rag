@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from financial_rag.db.models import Document
+from financial_rag.db.models import Chunk, Document
 from financial_rag.ingestion.documents import (
     MISSING,
     REGISTERED,
@@ -92,8 +92,9 @@ async def import_archive(
 
     metadata maps file paths to the metadata of the PDF there. It is saved in
     the same transaction, before the jobs, so no job sees a document without
-    it. A document without a row keeps what it has. Raises ValueError, before
-    anything is flushed, if rows for files with the same content disagree.
+    it. A document without a row keeps what it has. A changed company is
+    copied to the document's chunks too. Raises ValueError, before anything is
+    flushed, if rows for files with the same content disagree.
     """
     metadata = metadata or {}
     files = await asyncio.to_thread(scan_archive, root)
@@ -108,6 +109,8 @@ async def import_archive(
     counts: Counter[str] = Counter()
     # Registered or restored in this run: each one is processed (again).
     to_process: list[Document] = []
+    # Stored documents whose company this run changes; their chunks follow.
+    company_changed: list[Document] = []
 
     # Hash only files whose path, size or modification time changed.
     hashes: dict[str, str] = {}
@@ -170,6 +173,9 @@ async def import_archive(
         document.file_size, document.file_mtime = info.size, info.mtime
         row = rows_by_hash.get(sha256)
         if row is not None:
+            # A new document has no id and no chunks yet.
+            if document.id is not None and document.company_id != ids[row.company]:
+                company_changed.append(document)
             document.company_id = ids[row.company]
             document.title, document.report_year = row.title, row.report_year
             counts["with_metadata"] += 1
@@ -195,5 +201,14 @@ async def import_archive(
 
     # Gives new documents their ids; the jobs are committed with them.
     await session.flush()
+    if company_changed:
+        # Search filters chunks by their own copy of the company (step 16).
+        await session.execute(
+            update(Chunk)
+            .where(Chunk.document_id == Document.id)
+            .where(Document.id.in_([document.id for document in company_changed]))
+            .values(company_id=Document.company_id)
+            .execution_options(synchronize_session=False)
+        )
     await enqueue(session, [document.id for document in to_process])
     return ImportResult(**counts)

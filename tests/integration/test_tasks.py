@@ -5,30 +5,43 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
+import httpx
 import pytest
-from helpers import FakeParser, in_transaction, statuses
+from helpers import (
+    FIXTURES,
+    FakeParser,
+    FakeTei,
+    in_transaction,
+    report,
+    statuses,
+)
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from financial_rag.config import Settings
-from financial_rag.db.models import Document, ReviewItem
+from financial_rag.config import ChunkingSettings, Settings
+from financial_rag.db.models import Chunk, Company, Document, ReviewItem
 from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion import tasks
 from financial_rag.ingestion.importer import import_archive
+from financial_rag.ingestion.metadata import DocumentMetadata, read_metadata
 from financial_rag.ingestion.parsing.model import ParsedDocument
 from financial_rag.ingestion.tasks import mark_failed, process_document
 
 pytestmark = pytest.mark.integration
 
+METADATA = read_metadata(FIXTURES.parent / "metadata.csv")
+WHOLE = ChunkingSettings(text_tokens=512, max_tokens=1024, tables="whole")
+ROWS = WHOLE.model_copy(update={"tables": "rows"})
+
 
 @pytest.fixture
 def ids(migrated: Settings, archive: Path) -> dict[str, int]:
-    """Import the fixture PDFs; file path -> document id."""
+    """Import the fixture PDFs with their metadata; file path -> document id."""
 
     async def work(session: AsyncSession) -> Any:
-        await import_archive(session, archive)
+        await import_archive(session, archive, METADATA)
         rows = await session.execute(select(Document.file_path, Document.id))
         return dict(rows.all())
 
@@ -57,13 +70,64 @@ def with_sessions(
 
 
 def process(
-    settings: Settings, archive: Path, document_id: int, parser: Any = None
+    settings: Settings,
+    archive: Path,
+    document_id: int,
+    parser: Any = None,
+    tei: FakeTei | None = None,
+    chunking: ChunkingSettings = WHOLE,
 ) -> None:
     parser = parser or FakeParser()
-    with_sessions(
-        settings,
-        lambda sessions: process_document(sessions, archive, parser, document_id),
-    )
+    tei = tei or FakeTei()
+
+    async def work(sessions: async_sessionmaker[AsyncSession]) -> None:
+        async with tei.client() as client:
+            await process_document(
+                sessions, archive, parser, chunking, client, document_id
+            )
+
+    with_sessions(settings, work)
+
+
+class StoredChunk(NamedTuple):
+    position: int
+    kind: str
+    searchable: bool
+    company: str | None
+    text: str
+    # The first value of its vector: FakeTei puts the text's number of words there.
+    vector: float | None
+
+
+def stored_chunks(settings: Settings) -> list[StoredChunk]:
+    """Every stored chunk, by document and position."""
+
+    async def read(session: AsyncSession) -> Any:
+        rows = await session.execute(
+            select(
+                Chunk.position,
+                Chunk.kind,
+                Chunk.searchable,
+                Company.name,
+                Chunk.text,
+                Chunk.embedding,
+            )
+            .outerjoin(Company, Company.id == Chunk.company_id)
+            .order_by(Chunk.document_id, Chunk.position)
+        )
+        return [
+            StoredChunk(*rest, None if vector is None else float(vector[0]))
+            for *rest, vector in rows
+        ]
+
+    return in_transaction(settings, read)
+
+
+def parser_version(settings: Settings, document_id: int) -> str | None:
+    async def read(session: AsyncSession) -> Any:
+        return (await session.get_one(Document, document_id)).parser_version
+
+    return in_transaction(settings, read)
 
 
 def mark(settings: Settings, document_id: int, error: Exception) -> None:
@@ -290,3 +354,120 @@ def test_mark_failed_keeps_a_document_that_is_no_longer_current(
     mark(migrated, document_id, FileNotFoundError("de_basic.pdf"))
 
     assert status_and_error(migrated, document_id) == ("missing", None)
+
+
+def words(text: str) -> float:
+    return float(len(text.split()))
+
+
+def test_chunks_are_stored_with_their_vectors_and_company(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    tei = FakeTei()
+
+    process(migrated, archive, document_id, FakeParser(report(2)), tei)
+
+    chunks = stored_chunks(migrated)
+    assert [(c.position, c.kind, c.searchable) for c in chunks] == [
+        (0, "text", True),
+        (1, "text", True),
+        (2, "table", True),
+    ]
+    assert chunks[0].text == "Note 0\n\nRevenue grew in segment 0."
+    assert {c.company for c in chunks} == {"Muster AG"}
+    # Each chunk has the vector of its own text.
+    assert [c.vector for c in chunks] == [words(c.text) for c in chunks]
+    assert tei.embedded == [[c.text for c in chunks]]
+    assert statuses(migrated)[document_id] == "processed"
+    assert parser_version(migrated, document_id) == "1"
+
+
+def test_in_row_mode_the_whole_table_gets_no_vector(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    tei = FakeTei()
+
+    process(migrated, archive, document_id, FakeParser(report(1)), tei, ROWS)
+
+    chunks = stored_chunks(migrated)
+    assert [(c.kind, c.searchable) for c in chunks] == [
+        ("text", True),
+        ("table", False),
+        ("row", True),
+        ("row", True),
+    ]
+    assert [c.vector for c in chunks] == [
+        words(c.text) if c.searchable else None for c in chunks
+    ]
+    assert tei.embedded == [[c.text for c in chunks if c.searchable]]
+
+
+def test_an_error_while_embedding_keeps_the_old_chunks(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    process(migrated, archive, document_id, FakeParser(report(2)))
+    before = stored_chunks(migrated)
+    set_status(migrated, document_id, "registered")
+    # 40 sections and a table: 41 chunks, embedded in two requests.
+    tei = FakeTei(fail_at=2)
+
+    with pytest.raises(httpx.HTTPStatusError, match="fake failure"):
+        process(migrated, archive, document_id, FakeParser(report(40)), tei)
+
+    assert [len(texts) for texts in tei.embedded] == [32, 9]
+    # Nothing of the first request's 32 vectors was stored.
+    assert stored_chunks(migrated) == before
+    assert statuses(migrated)[document_id] == "registered"
+
+
+def test_an_import_while_embedding_keeps_its_status_change(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+
+    def import_changed_file() -> None:
+        (archive / "de_basic.pdf").write_bytes(b"%PDF-1.7 corrected")
+        in_transaction(migrated, lambda session: import_archive(session, archive))
+
+    tei = FakeTei(while_embedding=import_changed_file)
+    process(migrated, archive, document_id, FakeParser(report(2)), tei)
+
+    assert len(tei.embedded) == 1
+    assert statuses(migrated)[document_id] == "superseded"
+    assert stored_chunks(migrated) == []
+
+
+def test_a_company_changed_while_embedding_reaches_the_chunks(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    changed = METADATA | {"de_basic.pdf": DocumentMetadata(company="Muster Holding AG")}
+
+    def import_new_company() -> None:
+        in_transaction(
+            migrated, lambda session: import_archive(session, archive, changed)
+        )
+
+    tei = FakeTei(while_embedding=import_new_company)
+    process(migrated, archive, document_id, FakeParser(report(2)), tei)
+
+    assert statuses(migrated)[document_id] == "processed"
+    assert {c.company for c in stored_chunks(migrated)} == {"Muster Holding AG"}
+
+
+def test_processing_again_replaces_the_chunks(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    process(migrated, archive, document_id, FakeParser(report(3)))
+    assert len(stored_chunks(migrated)) == 4
+    set_status(migrated, document_id, "registered")
+
+    process(migrated, archive, document_id, FakeParser(report(1)))
+
+    chunks = stored_chunks(migrated)
+    assert [(c.position, c.kind) for c in chunks] == [(0, "text"), (1, "table")]
+    assert statuses(migrated)[document_id] == "processed"

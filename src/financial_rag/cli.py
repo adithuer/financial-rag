@@ -68,6 +68,8 @@ from financial_rag.ingestion.reference import (
     load_reference,
     read_concepts,
 )
+from financial_rag.ingestion.reprocess import ReprocessResult, queue_older
+from financial_rag.ingestion.tasks import PARSER_VERSION
 from financial_rag.logging_setup import setup_logging
 
 app = typer.Typer(no_args_is_help=True)
@@ -399,6 +401,42 @@ def jobs_import(
     typer.echo(f"{custom_id}: {answer!r}")
 
 
+async def _reprocess(settings: Settings, before: int) -> ReprocessResult:
+    engine = create_engine(settings)
+    try:
+        # One transaction: the documents and their jobs are committed together.
+        async with create_sessionmaker(engine).begin() as session:
+            return await queue_older(session, before)
+    finally:
+        await engine.dispose()
+
+
+@app.command("reprocess")
+def reprocess_command(
+    ctx: typer.Context,
+    before: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="Queue documents whose parser_version is below this, or empty. "
+            f"This code writes version {PARSER_VERSION}.",
+        ),
+    ],
+) -> None:
+    """Queue processed and failed documents of an older version again, clearing
+    their error; a worker then replaces their chunks."""
+    result = asyncio.run(_reprocess(ctx.obj, before))
+    typer.echo(
+        f"Queued {result.processed} processed and {result.failed} failed documents"
+    )
+
+
+def _check_embeddings(settings: Settings) -> None:
+    """Raise httpx.HTTPError unless the embeddings service reports itself healthy."""
+    with httpx.Client(base_url=settings.embeddings.url, timeout=10) as client:
+        client.get("/health").raise_for_status()
+
+
 @app.command("worker")
 def worker_command(ctx: typer.Context) -> None:
     """Process queued documents one at a time until stopped (Ctrl+C)."""
@@ -407,6 +445,13 @@ def worker_command(ctx: typer.Context) -> None:
     from financial_rag.ingestion.parsing.parser import Parser
 
     settings: Settings = ctx.obj
+    # Before the first job, like the models below: without the embeddings
+    # service, a worker would fail every document it takes.
+    try:
+        _check_embeddings(settings)
+    except httpx.HTTPError as error:
+        typer.echo(f"Embeddings service error: {error}", err=True)
+        raise typer.Exit(code=1) from None
     parser = Parser(
         settings.docling_models, settings.parsed_root, ocr=settings.parsing.ocr
     )
