@@ -1,0 +1,327 @@
+"""Search: the chunks that best answer a question, inside the companies it is about.
+
+Both searches only rank searchable chunks of processed documents, and only
+those of the given company: the filter is part of the query, so nothing of
+another company takes a place in the results. Keyword search (BM25) doesn't see
+the companies' names: after the filter, every chunk belongs to the company, and
+chunks that repeat its name would still rank higher. Reciprocal rank fusion
+(RRF) merges the two result lists. A table takes one place, and comes back
+whole if it isn't too long.
+"""
+
+import re
+from collections import defaultdict
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, replace
+
+import httpx
+from sqlalchemy import ColumnExpressionArgument, Float, func, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from financial_rag.config import RetrievalSettings
+from financial_rag.db.models import BM25_INDEX, Chunk, Document
+from financial_rag.ingestion.documents import PROCESSED
+from financial_rag.query.companies import company_keys, normalize
+from financial_rag.tei import count_tokens, embed
+
+# A word as normalize reads it: dots belong to the word, so "S.A." is one word
+# and normalizes to "sa", as it does in the whole question.
+_WORD = re.compile(r"(?:[^\W_]|\.)+")
+# The line under a table chunk's heading line, such as "| --- | --- |".
+_SEPARATOR = re.compile(r"^\|(?: --- \|)+$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class Hit:
+    """A search result: a chunk with its place in the document and its score.
+
+    For a table, the text is the whole table if it fits; chunk_id is still the
+    part or row that matched.
+    """
+
+    chunk_id: int
+    document_id: int
+    company_id: int | None
+    # "text", "table" or "row", as in chunks.kind.
+    kind: str
+    # First and last page.
+    page: int
+    page_to: int
+    table_index: int | None
+    # From rrf: the higher, the better.
+    score: float
+    text: str
+
+
+async def search(
+    session: AsyncSession,
+    tei: httpx.AsyncClient,
+    settings: RetrievalSettings,
+    question: str,
+    company_ids: Sequence[int],
+) -> list[list[Hit]]:
+    """The best chunks for the question: one list per company, best first.
+
+    The lists follow company_ids; without company ids, there is one list over
+    all companies. Each company gets its own search. Vector search gets the
+    question as it is. Keyword search gets it without the names of all given
+    companies: a chunk of one company that names another would rank higher too.
+    Each search passes `settings.candidates` chunks to rrf. The parts and rows
+    of a table take one place, at the best one's rank, and the best
+    `settings.results` become hits; a table's hit has the whole table if it
+    has at most `settings.table_tokens` tokens. `tei` has the embeddings
+    service's URL as its base URL.
+    """
+    [vector] = await embed(tei, [question])
+    words = without_names(question, await company_keys(session, company_ids))
+    scopes: Sequence[int | None] = company_ids or [None]
+    results = []
+    for company_id in scopes:
+        keyword = await keyword_search(session, words, company_id, settings.candidates)
+        closest = await vector_search(session, vector, company_id, settings.candidates)
+        fused = rrf([keyword, closest], settings.rrf_k)
+        hits = _one_per_table(await _hits(session, fused))[: settings.results]
+        results.append(await _whole_tables(session, tei, hits, settings.table_tokens))
+    return results
+
+
+def rrf(rankings: Sequence[Sequence[int]], k: int) -> list[tuple[int, float]]:
+    """Reciprocal rank fusion: (id, score) pairs, best first, ties by id.
+
+    Each id gets 1 / (k + rank) from every ranking it is in, with ranks counted
+    from 1. Only ranks count, so the two searches' scores need no common scale.
+    """
+    scores: dict[int, float] = defaultdict(float)
+    for ranking in rankings:
+        for rank, chunk_id in enumerate(ranking, start=1):
+            scores[chunk_id] += 1 / (k + rank)
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+async def _hits(session: AsyncSession, fused: list[tuple[int, float]]) -> list[Hit]:
+    """The chunks as hits, in the order of `fused`; without their vectors."""
+    rows = await session.execute(
+        select(
+            Chunk.id,
+            Chunk.document_id,
+            Chunk.company_id,
+            Chunk.kind,
+            Chunk.page,
+            Chunk.page_to,
+            Chunk.table_index,
+            Chunk.text,
+        ).where(Chunk.id.in_([chunk_id for chunk_id, _ in fused]))
+    )
+    chunks = {row.id: row for row in rows}
+    return [
+        Hit(
+            chunk_id=chunk_id,
+            document_id=chunks[chunk_id].document_id,
+            company_id=chunks[chunk_id].company_id,
+            kind=chunks[chunk_id].kind,
+            page=chunks[chunk_id].page,
+            page_to=chunks[chunk_id].page_to,
+            table_index=chunks[chunk_id].table_index,
+            score=score,
+            text=chunks[chunk_id].text,
+        )
+        for chunk_id, score in fused
+    ]
+
+
+def _one_per_table(hits: list[Hit]) -> list[Hit]:
+    """The hits without a table's parts and rows after its first one."""
+    seen: set[tuple[int, int]] = set()
+    kept = []
+    for hit in hits:
+        if hit.table_index is not None:
+            table = (hit.document_id, hit.table_index)
+            if table in seen:
+                continue
+            seen.add(table)
+        kept.append(hit)
+    return kept
+
+
+@dataclass(frozen=True)
+class _WholeTable:
+    text: str
+    page: int
+    page_to: int
+
+
+async def _whole_tables(
+    session: AsyncSession, tei: httpx.AsyncClient, hits: list[Hit], limit: int
+) -> list[Hit]:
+    """The hits, each part or row of a table replaced by its whole table if
+    that has at most `limit` tokens.
+
+    The whole table is made of the table's "table" chunks: its parts, or in
+    row mode the table stored next to its rows. Only tables longer than their
+    hit are counted, all in one request.
+    """
+    tables = {
+        (hit.document_id, hit.table_index)
+        for hit in hits
+        if hit.table_index is not None
+    }
+    rows = await session.execute(
+        select(
+            Chunk.document_id, Chunk.table_index, Chunk.page, Chunk.page_to, Chunk.text
+        )
+        .where(
+            Chunk.kind == "table",
+            tuple_(Chunk.document_id, Chunk.table_index).in_(list(tables)),
+        )
+        .order_by(Chunk.position)
+    )
+    parts = defaultdict(list)
+    for row in rows:
+        parts[(row.document_id, row.table_index)].append(row)
+    wholes = {
+        table: _WholeTable(
+            text=whole_table([part.text for part in table_parts]),
+            page=min(part.page for part in table_parts),
+            page_to=max(part.page_to for part in table_parts),
+        )
+        for table, table_parts in parts.items()
+    }
+    # Hit's chunk id -> its whole table, if that is more than the hit.
+    larger: dict[int, _WholeTable] = {}
+    for hit in hits:
+        if hit.table_index is not None:
+            whole = wholes[(hit.document_id, hit.table_index)]
+            if whole.text != hit.text:
+                larger[hit.chunk_id] = whole
+    counts = await count_tokens(tei, [whole.text for whole in larger.values()])
+    fits = {
+        chunk_id: whole
+        for (chunk_id, whole), tokens in zip(larger.items(), counts, strict=True)
+        if tokens <= limit
+    }
+    return [
+        replace(
+            hit,
+            kind="table",
+            page=fits[hit.chunk_id].page,
+            page_to=fits[hit.chunk_id].page_to,
+            text=fits[hit.chunk_id].text,
+        )
+        if hit.chunk_id in fits
+        else hit
+        for hit in hits
+    ]
+
+
+def whole_table(parts: Sequence[str]) -> str:
+    """A table's chunks, in order, as one: caption and heading once, then the
+    rows of every part.
+
+    Each part begins like the first one, with the caption, the heading line
+    and the line under it; the later parts lose that beginning. A part that
+    didn't begin with it would be kept whole.
+    """
+    separator = _SEPARATOR.search(parts[0])
+    beginning = parts[0][: separator.end()] if separator else ""
+    rows = [part.removeprefix(beginning).removeprefix("\n") for part in parts[1:]]
+    return "\n".join([parts[0], *rows])
+
+
+def without_names(question: str, keys: Collection[str]) -> str:
+    """The question with the keys cut out where they appear as whole words.
+
+    Keys are company_keys: names and aliases as normalize writes them. Words
+    are compared after normalize, so case, accents and dots don't matter; from
+    left to right, the longest key wins. The words of a match are cut out of
+    the question together with what lies between them ("Coca-Cola"); the rest
+    stays as written, and repeated whitespace becomes one space.
+    """
+    words = [
+        (match.start(), match.end(), normalized)
+        for match in _WORD.finditer(question)
+        if (normalized := normalize(match[0]))
+    ]
+    longest = max((key.count(" ") + 1 for key in keys), default=0)
+    cuts: list[tuple[int, int]] = []
+    start = 0
+    while start < len(words):
+        for length in range(min(longest, len(words) - start), 0, -1):
+            if " ".join(word for _, _, word in words[start : start + length]) in keys:
+                cuts.append((words[start][0], words[start + length - 1][1]))
+                start += length
+                break
+        else:
+            start += 1
+    kept, end = [], 0
+    for cut_start, cut_end in cuts:
+        kept.append(question[end:cut_start])
+        end = cut_end
+    kept.append(question[end:])
+    return " ".join("".join(kept).split())
+
+
+async def keyword_search(
+    session: AsyncSession, words: str, company_id: int | None, limit: int
+) -> list[int]:
+    """Ids of the chunks that best match the words with BM25, best first.
+
+    A chunk needs at least one of the words, not all of them. pg_textsearch
+    also scores chunks without any of them (0) when Postgres filters by company
+    before it scores; those are left out, so the result doesn't depend on the
+    plan. Without company_id, all companies' chunks take part.
+    """
+    # Negative: the better the match, the lower the score.
+    score = (
+        Chunk.text.op("<@>", return_type=Float)(func.to_bm25query(words, BM25_INDEX))
+    ).label("score")
+    # Ties are ordered outside, so the inner query can use the index's order.
+    ranked = (
+        select(Chunk.id, score)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(*_filter(company_id))
+        .order_by(score)
+        .limit(limit)
+        .subquery()
+    )
+    ids = await session.scalars(
+        select(ranked.c.id)
+        .where(ranked.c.score < 0)
+        .order_by(ranked.c.score, ranked.c.id)
+    )
+    return list(ids)
+
+
+async def vector_search(
+    session: AsyncSession,
+    vector: Sequence[float],
+    company_id: int | None,
+    limit: int,
+) -> list[int]:
+    """Ids of the chunks closest to the vector by cosine distance, best first.
+
+    Exact: there is no vector index, so every chunk the filter leaves is
+    compared. Without company_id, all companies' chunks take part.
+    """
+    ids = await session.scalars(
+        select(Chunk.id)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(*_filter(company_id))
+        .order_by(Chunk.embedding.cosine_distance(vector), Chunk.id)
+        .limit(limit)
+    )
+    return list(ids)
+
+
+def _filter(company_id: int | None) -> list[ColumnExpressionArgument[bool]]:
+    """Searchable chunks of processed documents, of the company if one is given.
+
+    `searchable` as it is written in the BM25 index's WHERE, so Postgres sees
+    that the index covers the query.
+    """
+    conditions: list[ColumnExpressionArgument[bool]] = [
+        Chunk.searchable,
+        Document.status == PROCESSED,
+    ]
+    if company_id is not None:
+        conditions.append(Chunk.company_id == company_id)
+    return conditions

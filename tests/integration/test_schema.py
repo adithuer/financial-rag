@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from financial_rag.config import Settings
 from financial_rag.db.migrate import alembic_config, include_name
 from financial_rag.db.models import (
+    BM25_INDEX,
     EMBEDDING_DIM,
     Base,
     Chunk,
@@ -100,13 +101,19 @@ def schema_diff(connection: Connection) -> list[Any]:
 
 def test_upgrade_creates_schema(migrated: Settings) -> None:
     assert run_sync(migrated, tables) == TABLES | QUEUE_TABLES | {"alembic_version"}
-    assert {"vector", "pg_trgm"} <= run_sync(migrated, extensions)
+    assert {"vector", "pg_trgm", "pg_textsearch"} <= run_sync(migrated, extensions)
     assert "procrastinate_defer_jobs_v1" in run_sync(
         migrated, queue_functions_and_types
     )
 
     indexes = run_sync(migrated, index_definitions)
     assert "(concept_id, period_end)" in indexes["ix_facts_concept_id_period_end"]
+    # Checked here because test_models_and_migrations_agree can't: Alembic
+    # compares an index's name, columns and uniqueness, not its access method,
+    # options or WHERE.
+    assert indexes[BM25_INDEX].endswith(
+        "USING bm25 (text) WITH (text_config=english) WHERE searchable"
+    )
 
 
 def test_models_and_migrations_agree(migrated: Settings) -> None:
@@ -120,7 +127,7 @@ def test_downgrade_base_removes_everything(settings: Settings) -> None:
     command.downgrade(config, "base")
 
     assert run_sync(settings, tables) == {"alembic_version"}
-    assert not {"vector", "pg_trgm"} & run_sync(settings, extensions)
+    assert not {"vector", "pg_trgm", "pg_textsearch"} & run_sync(settings, extensions)
     assert run_sync(settings, queue_functions_and_types) == set()
 
 

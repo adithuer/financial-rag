@@ -16,6 +16,8 @@ VALID_YAML = (
     "parsing:\n  ocr: false\n"
     "embeddings:\n  url: http://localhost:8081\n  timeout_seconds: 300\n"
     "chunking:\n  text_tokens: 512\n  max_tokens: 1024\n  tables: whole\n"
+    "retrieval:\n  candidates: 50\n  rrf_k: 60\n  results: 10\n  table_tokens: 3072\n"
+    "  reranker: false\n"
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"
@@ -55,6 +57,11 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.chunking.text_tokens == 512
     assert settings.chunking.max_tokens == 1024
     assert settings.chunking.tables == "whole"
+    assert settings.retrieval.candidates == 50
+    assert settings.retrieval.rrf_k == 60
+    assert settings.retrieval.results == 10
+    assert settings.retrieval.table_tokens == 3072
+    assert settings.retrieval.reranker is False
     assert settings.archive_root == Path(".data/archive")
     assert settings.docling_models == Path(".data/models/docling")
     assert settings.parsed_root == Path(".data/parsed")
@@ -113,6 +120,12 @@ def test_missing_value_stops_at_startup(isolated: Path) -> None:
 def test_wrong_value_stops_at_startup(isolated: Path) -> None:
     write_config(isolated, "logging:\n  level: loud\n  format: json\n")
     with pytest.raises(ValidationError, match="level"):
+        Settings()
+
+
+def test_reranker_cant_be_switched_on_before_step_18(isolated: Path) -> None:
+    write_config(isolated, VALID_YAML.replace("reranker: false", "reranker: true"))
+    with pytest.raises(ValidationError, match="reranker"):
         Settings()
 
 

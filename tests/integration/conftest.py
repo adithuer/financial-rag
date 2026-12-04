@@ -1,11 +1,11 @@
 """A fresh Postgres container per test run, migrated from empty for each test."""
 
 import shutil
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-import yaml
 from alembic import command
 from helpers import FIXTURES
 from testcontainers.community.postgres import PostgresContainer
@@ -13,19 +13,36 @@ from testcontainers.community.postgres import PostgresContainer
 from financial_rag.config import DatabaseSettings, Settings
 from financial_rag.db.migrate import alembic_config
 
-COMPOSE_FILE = Path(__file__).resolve().parents[2] / "compose.yaml"
+# The image compose.yaml builds, so tests and development use the same one.
+POSTGRES_DOCKERFILE = (
+    Path(__file__).resolve().parents[2] / "deploy" / "docker" / "postgres.Dockerfile"
+)
 
 
-def postgres_image() -> str:
-    """The image from compose.yaml, so tests and development use the same version."""
-    compose = yaml.safe_load(COMPOSE_FILE.read_text())
-    image: str = compose["services"]["postgres"]["image"]
-    return image
+POSTGRES_TEST_IMAGE = "financial-rag-postgres:test"
 
 
 @pytest.fixture(scope="session")
 def postgres() -> Iterator[PostgresContainer]:
-    with PostgresContainer(postgres_image()) as container:
+    # The docker CLI, not testcontainers' DockerImage: it uses the same builder
+    # and cache as compose, and needs no credential helper for the public base
+    # image (the Python SDK runs it, and WSL may be unable to). The image is
+    # kept, so the next build comes from the cache.
+    subprocess.run(
+        [
+            "docker",
+            "build",
+            "--quiet",
+            "--file",
+            str(POSTGRES_DOCKERFILE),
+            "--tag",
+            POSTGRES_TEST_IMAGE,
+            str(POSTGRES_DOCKERFILE.parent),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    with PostgresContainer(POSTGRES_TEST_IMAGE) as container:
         yield container
 
 

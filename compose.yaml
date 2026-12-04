@@ -1,6 +1,12 @@
 services:
   postgres:
-    image: pgvector/pgvector:0.8.6-pg18-trixie
+    # Our own image: pgvector's with pg_textsearch.
+    build:
+      context: deploy/docker
+      dockerfile: postgres.Dockerfile
+    # Build on every `up`, so a changed Dockerfile is never ignored; Docker's
+    # cache makes it a no-op otherwise.
+    pull_policy: build
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

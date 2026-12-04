@@ -16,12 +16,17 @@ from sqlalchemy import (
     MetaData,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Output size of BAAI/bge-m3 (compose.yaml). Another model needs a migration.
 EMBEDDING_DIM = 1024
+
+# The BM25 index over chunks.text (step 16). It is partial, so keyword search
+# names it: to_bm25query(question, BM25_INDEX).
+BM25_INDEX = "ix_chunks_text_bm25"
 
 
 class Base(DeclarativeBase):
@@ -166,6 +171,16 @@ class Chunk(Base):
         CheckConstraint(
             "embedding IS NOT NULL OR NOT searchable", name="searchable_has_embedding"
         ),
+        # BM25 from pg_textsearch, with English stemming and stop words: the
+        # benchmarks are English. Only searchable chunks, so the whole tables
+        # stored next to their rows stay out of its word statistics.
+        Index(
+            BM25_INDEX,
+            "text",
+            postgresql_using="bm25",
+            postgresql_with={"text_config": "english"},
+            postgresql_where=text("searchable"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -195,7 +210,8 @@ class Chunk(Base):
     text: Mapped[str]
     # Stored with the chunk. Only searchable chunks have one: the whole table
     # stored next to its rows in row mode is fetched by table_index, never ranked.
-    # TODO(step 22): vector index (HNSW) and the tsv column for keyword search.
+    # Searched exactly, without an index (step 16); HNSW only if exact search
+    # turns out too slow.
     embedding: Mapped[list[float] | None] = mapped_column(VECTOR(EMBEDDING_DIM))
 
 

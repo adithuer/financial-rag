@@ -173,6 +173,22 @@ async def lookup_companies(session: AsyncSession, question: str) -> CompanyLooku
     return CompanyLookup("found", matches) if matches else CompanyLookup("none")
 
 
+async def company_keys(session: AsyncSession, company_ids: Collection[int]) -> set[str]:
+    """Every key of these companies' names and aliases (name_keys).
+
+    Keyword search removes them from the question (step 16).
+    """
+    rows = await session.execute(
+        select(Company.name, CompanyAlias.alias)
+        .outerjoin(CompanyAlias, CompanyAlias.company_id == Company.id)
+        .where(Company.id.in_(company_ids))
+    )
+    keys: set[str] = set()
+    for name, alias in rows:
+        keys |= name_keys(name) | (name_keys(alias) if alias else set())
+    return keys
+
+
 async def _near_misses(
     session: AsyncSession, question: str, companies_by_key: Mapping[str, set[int]]
 ) -> dict[int, tuple[str, float]]:

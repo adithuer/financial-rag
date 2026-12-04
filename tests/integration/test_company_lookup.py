@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 from helpers import in_transaction
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
@@ -13,6 +14,7 @@ from financial_rag.ingestion.documents import MISSING, PROCESSED, SUPERSEDED
 from financial_rag.query.companies import (
     FUZZY_THRESHOLD,
     CompanyLookup,
+    company_keys,
     lookup_companies,
 )
 
@@ -138,3 +140,18 @@ def test_companies_without_current_documents_are_ignored(
     question = "What did Alter Name AG and Verschwunden Holding report?"
 
     assert lookup(companies, question) == CompanyLookup("none")
+
+
+def test_company_keys_are_those_of_names_and_aliases(companies: Settings) -> None:
+    async def keys(session: AsyncSession) -> set[str]:
+        ids = await session.scalars(
+            select(Company.id).where(Company.name.in_(["Visa Inc.", "Zimmer Biomet"]))
+        )
+        return await company_keys(session, list(ids))
+
+    assert in_transaction(companies, keys) == {
+        "visa inc",
+        "visa",
+        "zimmer biomet",
+        "zimmer holdings",
+    }
