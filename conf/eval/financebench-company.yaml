@@ -1,0 +1,11 @@
+# FinanceBench with the company's name above each chunk (step 17),
+# over conf/config.yaml and conf/eval/financebench.yaml:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/financebench.yaml:conf/eval/financebench-company.yaml uv run financial-rag ...
+# Only what differs from financebench.yaml: its own database and one chunking
+# setting. Parsing reuses financebench.yaml's parsed_root.
+
+# Create it with `financial-rag db create`.
+postgres_db: eval_financebench_company
+
+chunking:
+  context: [company]

@@ -124,6 +124,15 @@ class TableRow(BaseModel):
     cells: tuple[str, ...]
 
 
+def row_label(text: str) -> str:
+    """A row label as compared: lowercase letters and digits only.
+
+    Drops what differs between FinQA's text and ours: spaces ("PricePaid"),
+    punctuation, dot leaders, and the � Docling reads for some of them.
+    """
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
 class Sentence(BaseModel):
     """A sentence of the page's text an answer uses, as FinQA labels it."""
 

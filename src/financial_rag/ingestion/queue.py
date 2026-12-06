@@ -4,8 +4,10 @@ The rest of the code calls enqueue() and run_worker(), so swapping the queue
 library changes this file and the migration that creates its tables.
 """
 
-from collections.abc import Collection
-from typing import TYPE_CHECKING
+import asyncio
+import contextlib
+from collections.abc import Collection, Coroutine
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
@@ -23,6 +25,8 @@ if TYPE_CHECKING:
 # A failing job runs 1 + RETRIES times, RETRY_WAIT_SECONDS apart.
 RETRIES = 3
 RETRY_WAIT_SECONDS = 5
+# How often a worker that runs until done checks whether any job is left.
+DONE_CHECK_SECONDS = 5.0
 
 # Never connected itself: enqueue() uses the caller's connection, and
 # run_worker() swaps in a connector built from the settings.
@@ -71,12 +75,18 @@ async def enqueue(session: AsyncSession, document_ids: Collection[int]) -> None:
     await deferrer.batch_defer_async(*jobs)
 
 
-async def run_worker(settings: Settings, parser: "Parser") -> None:
+async def run_worker(
+    settings: Settings, parser: "Parser", until_done: bool = False
+) -> None:
     """Process queued jobs one at a time until stopped, all with the same parser
     and the same client for the embeddings service.
 
     SIGINT (Ctrl+C), SIGTERM or cancelling the task lets the running job
-    finish, then returns.
+    finish, then returns. With `until_done`, it also returns once no job is
+    waiting, scheduled for a retry or running, checked every
+    DONE_CHECK_SECONDS; several such workers on one database all return when
+    the last job is done. On start, and at each of those checks, the jobs of
+    workers that died are queued again.
     """
     connector = PsycopgConnector(
         # Passed to psycopg_pool.AsyncConnectionPool.
@@ -98,7 +108,8 @@ async def run_worker(settings: Settings, parser: "Parser") -> None:
         ) as tei:
             with app.replace_connector(connector) as worker_app:
                 async with worker_app.open_async():
-                    await worker_app.run_worker_async(
+                    await _retry_stalled_jobs(worker_app)
+                    worker = worker_app.run_worker_async(
                         concurrency=1,
                         additional_context={
                             "sessions": create_sessionmaker(engine),
@@ -108,5 +119,54 @@ async def run_worker(settings: Settings, parser: "Parser") -> None:
                             "tei": tei,
                         },
                     )
+                    if until_done:
+                        await _run_until_done(worker_app, worker)
+                    else:
+                        await worker
     finally:
         await engine.dispose()
+
+
+async def _run_until_done(worker_app: App, worker: Coroutine[Any, Any, None]) -> None:
+    """Run the worker while a job is left, then cancel it, which lets a running
+    job finish first; raise its error if it stops by itself with one."""
+    task = asyncio.create_task(worker)
+    try:
+        while True:
+            await _retry_stalled_jobs(worker_app)
+            if not await _jobs_left(worker_app):
+                return
+            done, _ = await asyncio.wait({task}, timeout=DONE_CHECK_SECONDS)
+            if done:
+                task.result()
+                return
+    finally:
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+async def _retry_stalled_jobs(worker_app: App) -> None:
+    """Queue again the document jobs of workers that died, such as one that was
+    killed: they would stay "doing" for ever.
+
+    A running worker sends a heartbeat every 10 s, and Procrastinate counts a
+    job as stalled once its worker has been silent for 30 s, or is gone.
+    """
+    stalled = await worker_app.job_manager.get_stalled_jobs(
+        task_name=process_document_job.name
+    )
+    for job in stalled:
+        await worker_app.job_manager.retry_job(job)
+
+
+async def _jobs_left(worker_app: App) -> bool:
+    """Whether a document job is waiting, scheduled for a retry or running.
+
+    A job waiting for its retry is "todo", like a new one, until its time comes.
+    """
+    queues = await worker_app.job_manager.list_queues_async(
+        task=process_document_job.name
+    )
+    return any(queue["todo"] or queue["doing"] for queue in queues)

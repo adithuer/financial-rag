@@ -4,7 +4,7 @@ from typing import Literal
 
 import pytest
 
-from financial_rag.config import ChunkingSettings
+from financial_rag.config import ChunkingSettings, ContextField
 from financial_rag.ingestion.chunking import (
     Chunk,
     CountTokens,
@@ -44,10 +44,15 @@ def chunk(
     count: CountTokens = words,
     max_tokens: int = 100,
     tables: Literal["whole", "rows"] = "whole",
+    context: list[ContextField] | None = None,
+    company: str | None = None,
+    year: int | None = None,
 ) -> list[Chunk]:
     document = ParsedDocument(pages=[], items=items)
-    settings = ChunkingSettings(text_tokens=limit, max_tokens=max_tokens, tables=tables)
-    return asyncio.run(chunk_document(document, settings, count))
+    settings = ChunkingSettings(
+        text_tokens=limit, max_tokens=max_tokens, tables=tables, context=context or []
+    )
+    return asyncio.run(chunk_document(document, settings, count, company, year))
 
 
 def texts(chunks: list[Chunk]) -> list[str]:
@@ -117,6 +122,7 @@ def test_pages_positions_and_kind() -> None:
             "page_to": 2,
             "table_index": None,
             "searchable": True,
+            "context": "",
         },
         {
             "position": 1,
@@ -125,6 +131,7 @@ def test_pages_positions_and_kind() -> None:
             "page_to": 2,
             "table_index": None,
             "searchable": True,
+            "context": "",
         },
     ]
 
@@ -310,6 +317,7 @@ def test_a_table_that_fits_is_one_markdown_chunk_after_its_caption() -> None:
         "page_to": 1,
         "table_index": 0,
         "searchable": True,
+        "context": "",
     }
 
 
@@ -485,3 +493,99 @@ def test_in_row_mode_a_table_without_data_rows_stays_searchable() -> None:
 def test_whole_mode_makes_no_row_chunks() -> None:
     chunks = chunk([grid_table(ROWS, heading_rows=1)])
     assert [(c.kind, c.searchable) for c in chunks] == [("table", True)]
+
+
+ALL_FIELDS: list[ContextField] = ["company", "year", "heading"]
+
+
+def test_context_lines_go_above_each_chunk() -> None:
+    rows = [["", "2024"], ["Cash", "100"]]
+    items = [heading("Leases"), block("We lease."), grid_table(rows, heading_rows=1)]
+    chunks = chunk(items, context=ALL_FIELDS, company="3M Company", year=2018)
+
+    lines = "Company: 3M Company\nYear: 2018\nSection: Leases"
+    assert [c.context for c in chunks] == [lines, lines]
+    assert texts(chunks) == [
+        f"{lines}\n\nLeases\n\nWe lease.",
+        f"{lines}\n\nWe lease.\n\n|  | 2024 |\n| --- | --- |\n| Cash | 100 |",
+    ]
+
+
+def test_only_fields_asked_for_and_with_a_value_are_written() -> None:
+    items = [block("Before any heading.")]
+    # No heading before the chunk, and no year.
+    [no_year] = chunk(items, context=ALL_FIELDS, company="Visa Inc.")
+    assert no_year.text == "Company: Visa Inc.\n\nBefore any heading."
+    [year] = chunk(items, context=["year"], company="Visa Inc.", year=2008)
+    assert year.context == "Year: 2008"
+    [nothing] = chunk(items, context=["heading"])
+    assert (nothing.context, nothing.text) == ("", "Before any heading.")
+
+
+def test_the_lines_keep_their_order_whatever_the_settings_order() -> None:
+    [first] = chunk(
+        [heading("Debt"), block("We borrow.")],
+        context=["heading", "company"],
+        company="A",
+    )
+    assert first.context == "Company: A\nSection: Debt"
+
+
+def test_the_heading_is_the_last_one_at_or_before_the_chunk() -> None:
+    items = [
+        block("Cover page."),
+        heading("Leases"),
+        block("a b"),
+        block("c"),
+        block("d e"),
+        heading("Item 7.\nMD&A"),
+        block("Up."),
+    ]
+    chunks = chunk(items, limit=4, context=["heading"])
+
+    assert [c.text.removeprefix(c.context + "\n\n") for c in chunks] == [
+        "Cover page.",
+        "Leases\n\na b\n\nc",
+        "d e",
+        "Item 7.\nMD&A\n\nUp.",
+    ]
+    # A later chunk of a section gets its heading too; a heading is one line.
+    assert [c.context for c in chunks] == [
+        "",
+        "Section: Leases",
+        "Section: Leases",
+        "Section: Item 7. MD&A",
+    ]
+
+
+def test_a_tables_parts_and_rows_get_the_tables_heading() -> None:
+    rows = [["", "2024"], ["Cash", "100"], ["Bank", "200"], ["Total", "300"]]
+    items = [
+        heading("Debt"),
+        block("in CHF"),
+        grid_table(rows, heading_rows=1),
+        heading("Equity"),
+    ]
+    # Two parts, as in the test of long tables, and a row chunk per data row.
+    chunks = chunk(items, max_tokens=21, tables="rows", context=["heading"])
+
+    tables = [c for c in chunks if c.kind != "text"]
+    assert [c.kind for c in tables] == ["table", "table", "row", "row", "row"]
+    assert {c.context for c in tables} == {"Section: Debt"}
+
+
+def test_the_context_moves_no_chunk_boundary() -> None:
+    # Counted, the lines would push every chunk over the limit of 4.
+    items = [heading("Leases"), block("a b"), block("c"), block("d e")]
+    plain = chunk(items, limit=4)
+    with_context = chunk(
+        items, limit=4, context=ALL_FIELDS, company="Longer Company Name", year=2018
+    )
+
+    assert all(c.context for c in with_context)
+    assert [c.text.removeprefix(c.context + "\n\n") for c in with_context] == texts(
+        plain
+    )
+    assert [c.model_dump(exclude={"text", "context"}) for c in with_context] == [
+        c.model_dump(exclude={"text", "context"}) for c in plain
+    ]

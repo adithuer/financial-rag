@@ -1,10 +1,12 @@
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from financial_rag.config import LoggingSettings, Settings
+from financial_rag import config
+from financial_rag.config import LoggingSettings, Settings, load_settings
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 REPO_EVAL = REPO_CONFIG.parent / "eval"
@@ -16,8 +18,11 @@ VALID_YAML = (
     "parsing:\n  ocr: false\n"
     "embeddings:\n  url: http://localhost:8081\n  timeout_seconds: 300\n"
     "chunking:\n  text_tokens: 512\n  max_tokens: 1024\n  tables: whole\n"
-    "retrieval:\n  candidates: 50\n  rrf_k: 60\n  results: 10\n  table_tokens: 3072\n"
-    "  reranker: false\n"
+    "  context: []\n"
+    "retrieval:\n  candidates: 50\n  rrf_k: 60\n  results: 10\n"
+    "  searches: [keyword, vector]\n  keyword_ranking: bm25\n"
+    "  names_removed_from: [keyword]\n"
+    "  whole_tables: true\n  table_tokens: 3072\n  reranker: false\n"
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"
@@ -57,9 +62,14 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.chunking.text_tokens == 512
     assert settings.chunking.max_tokens == 1024
     assert settings.chunking.tables == "whole"
+    assert settings.chunking.context == []
     assert settings.retrieval.candidates == 50
     assert settings.retrieval.rrf_k == 60
     assert settings.retrieval.results == 10
+    assert settings.retrieval.searches == ["keyword", "vector"]
+    assert settings.retrieval.keyword_ranking == "bm25"
+    assert settings.retrieval.names_removed_from == ["keyword"]
+    assert settings.retrieval.whole_tables is True
     assert settings.retrieval.table_tokens == 3072
     assert settings.retrieval.reranker is False
     assert settings.archive_root == Path(".data/archive")
@@ -129,6 +139,26 @@ def test_reranker_cant_be_switched_on_before_step_18(isolated: Path) -> None:
         Settings()
 
 
+@pytest.mark.parametrize(
+    ("valid", "wrong"),
+    [
+        ("searches: [keyword, vector]", "searches: []"),
+        ("searches: [keyword, vector]", "searches: [keyword, bm25]"),
+        ("searches: [keyword, vector]", "searches: [keyword, keyword]"),
+        ("names_removed_from: [keyword]", "names_removed_from: [vector, vector]"),
+        ("keyword_ranking: bm25", "keyword_ranking: tf_idf"),
+        ("context: []", "context: [ticker]"),
+        ("context: []", "context: [year, year]"),
+    ],
+)
+def test_wrong_search_and_context_settings_stop_at_startup(
+    isolated: Path, valid: str, wrong: str
+) -> None:
+    write_config(isolated, VALID_YAML.replace(valid, wrong))
+    with pytest.raises(ValidationError, match=wrong.split(":")[0]):
+        Settings()
+
+
 def test_missing_database_password_stops_at_startup(
     isolated: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -161,6 +191,28 @@ def test_later_config_file_overrides_single_keys(
     assert settings.database.port == 6543
     # The rest of the section comes from the first file.
     assert settings.database.host == "localhost"
+
+
+def test_config_files_are_the_ones_config_file_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert config.config_files() == [Path("conf/config.yaml")]
+    monkeypatch.setenv("CONFIG_FILE", config_files("a.yaml", "conf/b.yaml"))
+    assert config.config_files() == [Path("a.yaml"), Path("conf/b.yaml")]
+
+
+def test_load_settings_reads_its_files_and_leaves_config_file_alone(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(isolated, VALID_YAML)
+    (isolated / "conf" / "variant.yaml").write_text("postgres_db: eval_variant\n")
+    monkeypatch.setenv("CONFIG_FILE", "conf/config.yaml")
+
+    loaded = load_settings([Path("conf/config.yaml"), Path("conf/variant.yaml")])
+
+    assert loaded.postgres_db == "eval_variant"
+    assert os.environ["CONFIG_FILE"] == "conf/config.yaml"
+    assert Settings().postgres_db == "test-db"
 
 
 def test_missing_later_config_file_stops_at_startup(
@@ -210,10 +262,60 @@ def test_repository_ocr_config_file(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.postgres_db == "test-db"
 
 
-def test_every_eval_config_file_is_tested() -> None:
-    assert sorted(f.stem for f in REPO_EVAL.glob("*.yaml")) == [
-        "financebench",
-        "finqa",
-        "ocr",
-        "tatdqa",
+# Each chunking variant of step 17, as conf/eval/<dataset>-<variant>.yaml: the
+# one setting it changes.
+VARIANTS: dict[str, dict[str, Any]] = {
+    "rows": {"tables": "rows"},
+    "company": {"context": ["company"]},
+    "year": {"context": ["year"]},
+    "heading": {"context": ["heading"]},
+}
+VARIANT_FILES = [
+    (dataset, variant)
+    for dataset in ("finqa", "tatdqa", "financebench")
+    for variant in ("rows", "company", "year")
+] + [("financebench", "heading")]
+
+
+@pytest.mark.parametrize(("dataset", "variant"), VARIANT_FILES)
+def test_repository_variant_config_files(
+    dataset: str, variant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = [str(REPO_CONFIG), str(REPO_EVAL / f"{dataset}.yaml")]
+    monkeypatch.setenv("CONFIG_FILE", config_files(*files))
+    base = Settings()
+    variant_file = str(REPO_EVAL / f"{dataset}-{variant}.yaml")
+    monkeypatch.setenv("CONFIG_FILE", config_files(*files, variant_file))
+    settings = Settings()
+
+    assert settings.postgres_db == f"eval_{dataset}_{variant}"
+    # One chunking setting differs, and nothing else: the same PDFs and the
+    # same Docling output.
+    assert settings.chunking == base.chunking.model_copy(update=VARIANTS[variant])
+    others = {"postgres_db", "chunking"}
+    assert settings.model_dump(exclude=others) == base.model_dump(exclude=others)
+
+
+def test_every_eval_database_has_its_own_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The files over config.yaml for each database.
+    overlays = [[f"{d}.yaml"] for d in ("finqa", "tatdqa", "financebench")] + [
+        [f"{d}.yaml", f"{d}-{v}.yaml"] for d, v in VARIANT_FILES
     ]
+    names = []
+    for files in overlays:
+        paths = [str(REPO_EVAL / name) for name in files]
+        monkeypatch.setenv("CONFIG_FILE", config_files(str(REPO_CONFIG), *paths))
+        names.append(Settings().postgres_db)
+    assert len(set(names)) == len(names) == 13
+
+
+def test_every_eval_config_file_is_tested() -> None:
+    assert sorted(f.stem for f in REPO_EVAL.glob("*.yaml")) == sorted(
+        [
+            "financebench",
+            "finqa",
+            "ocr",
+            "tatdqa",
+            *(f"{dataset}-{variant}" for dataset, variant in VARIANT_FILES),
+        ]
+    )

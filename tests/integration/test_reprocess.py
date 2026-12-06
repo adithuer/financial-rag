@@ -107,7 +107,9 @@ def test_a_step_10_document_is_queued_and_then_gets_chunks(
                     create_sessionmaker(engine),
                     archive,
                     FakeParser(report(2)),
-                    ChunkingSettings(text_tokens=512, max_tokens=1024, tables="whole"),
+                    ChunkingSettings(
+                        text_tokens=512, max_tokens=1024, tables="whole", context=[]
+                    ),
                     tei,
                     step_10,
                 )

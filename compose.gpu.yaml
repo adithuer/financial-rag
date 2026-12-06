@@ -1,6 +1,9 @@
 # GPU setup, merged over compose.yaml: GPU=1 make up
-# Needs an NVIDIA GPU and the NVIDIA container toolkit. The TEI image tag
-# depends on the GPU architecture: 86-* is for Ampere cards such as the RTX A500.
+# Needs an NVIDIA GPU and the NVIDIA container toolkit. TEI's image is built for
+# one GPU architecture, its CUDA compute capability, set with TEI_GPU in .env or
+# the shell: 86 (the default) for Ampere cards such as the RTX A500, 121 for the
+# GB10 of a DGX Spark. Each image is also built for one CPU: 86 for x86-64, 121
+# for ARM64. TEI's README marks 121 as experimental.
 
 services:
   ollama:
@@ -13,7 +16,7 @@ services:
               capabilities: [gpu]
 
   embeddings:
-    image: ghcr.io/huggingface/text-embeddings-inference:86-1.9.4
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_GPU:-86}-1.9.4
     deploy:
       resources:
         reservations:
@@ -23,7 +26,7 @@ services:
               capabilities: [gpu]
 
   reranker:
-    image: ghcr.io/huggingface/text-embeddings-inference:86-1.9.4
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_GPU:-86}-1.9.4
     deploy:
       resources:
         reservations:

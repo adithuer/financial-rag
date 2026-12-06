@@ -1,0 +1,11 @@
+# FinQA with the report year above each chunk (step 17),
+# over conf/config.yaml and conf/eval/finqa.yaml:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/finqa.yaml:conf/eval/finqa-year.yaml uv run financial-rag ...
+# Only what differs from finqa.yaml: its own database and one chunking
+# setting. Parsing reuses finqa.yaml's parsed_root.
+
+# Create it with `financial-rag db create`.
+postgres_db: eval_finqa_year
+
+chunking:
+  context: [year]

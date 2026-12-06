@@ -59,7 +59,9 @@ def settings(
     mode: Literal["whole", "rows"], limits: tuple[int, int]
 ) -> ChunkingSettings:
     text_tokens, max_tokens = limits
-    return ChunkingSettings(text_tokens=text_tokens, max_tokens=max_tokens, tables=mode)
+    return ChunkingSettings(
+        text_tokens=text_tokens, max_tokens=max_tokens, tables=mode, context=[]
+    )
 
 
 def with_tei[T](work: Callable[[CountTokens], Awaitable[T]]) -> T:

@@ -1,9 +1,13 @@
 """The financial-rag command line."""
 
 import asyncio
+import os
+import platform
+import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
@@ -13,8 +17,14 @@ import typer
 from alembic import command
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
-from financial_rag.config import Settings
+from financial_rag.config import (
+    RetrievalSettings,
+    Settings,
+    config_files,
+    load_settings,
+)
 from financial_rag.db.migrate import alembic_config
 from financial_rag.db.models import Document
 from financial_rag.db.session import (
@@ -50,6 +60,20 @@ from financial_rag.evaluation.jobs import (
     export_job,
     import_results,
     run_job,
+)
+from financial_rag.evaluation.retrieval import (
+    DATASETS,
+    RUNS,
+    QuestionResult,
+    Run,
+    RunInfo,
+    check_index,
+    document_statuses,
+    evaluate_run,
+    read_runs,
+    recall,
+    retrieval_report,
+    variant_file,
 )
 from financial_rag.ingestion.importer import ImportResult, import_archive
 from financial_rag.ingestion.metadata import (
@@ -438,8 +462,18 @@ def _check_embeddings(settings: Settings) -> None:
 
 
 @app.command("worker")
-def worker_command(ctx: typer.Context) -> None:
-    """Process queued documents one at a time until stopped (Ctrl+C)."""
+def worker_command(
+    ctx: typer.Context,
+    until_done: Annotated[
+        bool,
+        typer.Option(
+            "--until-done",
+            help="Stop once no job is waiting, scheduled for a retry or running.",
+        ),
+    ] = False,
+) -> None:
+    """Process queued documents one at a time until stopped (Ctrl+C), or until
+    no job is left."""
     # Imported here, because Docling takes seconds to import and only the
     # worker needs it.
     from financial_rag.ingestion.parsing.parser import Parser
@@ -458,7 +492,7 @@ def worker_command(ctx: typer.Context) -> None:
     # Before the first job: without its models, a worker would fail every
     # document it takes.
     parser.load_models()
-    asyncio.run(run_worker(settings, parser))
+    asyncio.run(run_worker(settings, parser, until_done))
 
 
 @eval_app.command("parser")
@@ -540,17 +574,7 @@ def eval_companies(
     """Score the company lookup on a split's questions, in the configured database;
     writes eval_root/<dataset>/companies_<split>.md and .jsonl."""
     settings: Settings = ctx.obj
-    root = settings.benchmarks_root
-    try:
-        questions = (
-            load_financebench_questions(root, FINANCEBENCH_SPLITS)
-            if dataset == "financebench"
-            else load_t2_questions(root, dataset)
-        )
-    except (OSError, ValueError) as error:
-        typer.echo(f"Benchmark data error: {error}", err=True)
-        raise typer.Exit(code=1) from None
-    selected = [question for question in questions if question.split == split]
+    selected = _questions(settings, dataset, split)
     try:
         results = asyncio.run(_evaluate_companies(settings, selected))
     except ValueError as error:
@@ -563,6 +587,197 @@ def eval_companies(
     report.write_text(companies_report(dataset, split, results), encoding="utf-8")
     typer.echo(f"{dataset} {split}: {companies_summary(results)}")
     typer.echo(f"Report: {report}")
+
+
+async def _evaluate_retrieval(
+    settings: Settings,
+    run: Run,
+    retrieval: RetrievalSettings,
+    dataset: str,
+    split: str,
+    questions: list[Question],
+) -> tuple[list[QuestionResult], RunInfo]:
+    engine = create_engine(settings)
+    try:
+        async with (
+            create_sessionmaker(engine)() as session,
+            httpx.AsyncClient(
+                base_url=settings.embeddings.url,
+                timeout=settings.embeddings.timeout_seconds,
+            ) as tei,
+        ):
+            await check_index(session, settings.chunking)
+            documents = await document_statuses(session)
+            response = await tei.get("/info")
+            response.raise_for_status()
+            started = datetime.now(UTC)
+            results = await evaluate_run(
+                session,
+                tei,
+                retrieval,
+                run.company_filter,
+                questions,
+                partial(_progress, run.name, len(questions)),
+            )
+            finished = datetime.now(UTC)
+    finally:
+        await engine.dispose()
+    commit, uncommitted = _git_commit()
+    info = RunInfo(
+        run=run.name,
+        compared_with=run.compared_with,
+        dataset=dataset,
+        split=split,
+        database=settings.postgres_db,
+        company_filter=run.company_filter,
+        chunking=settings.chunking,
+        retrieval=retrieval,
+        questions=len(questions),
+        documents=documents,
+        started=started,
+        finished=finished,
+        host=platform.node(),
+        tei=response.json(),
+        commit=commit,
+        uncommitted_changes=uncommitted,
+    )
+    return results, info
+
+
+@eval_app.command("retrieval")
+def eval_retrieval(
+    ctx: typer.Context,
+    dataset: Annotated[
+        Literal["finqa", "tatdqa", "financebench"],
+        typer.Argument(help="Whose questions; run with its conf/eval config file."),
+    ],
+    split: Annotated[
+        Literal["dev", "test"],
+        typer.Option(help="Test only once, with the chosen settings."),
+    ] = "dev",
+    limit: Annotated[
+        int | None, typer.Option(help="Only the first questions, for a smoke test.")
+    ] = None,
+    run: Annotated[
+        list[str] | None,
+        typer.Option(help="Only this run; repeat it for several. All without it."),
+    ] = None,
+    question: Annotated[
+        list[str] | None,
+        typer.Option(help="Only this question, by id; repeat it for several."),
+    ] = None,
+) -> None:
+    """Search a split's questions with each of step 17's runs, each in its own
+    database; writes eval_root/<dataset>/retrieval_<split>/<run>.jsonl and .json."""
+    settings: Settings = ctx.obj
+    available = {each.name: each for each in RUNS if dataset in each.datasets}
+    unknown = sorted(set(run or ()) - set(available))
+    if unknown:
+        typer.echo(
+            f"No such run for {dataset}: {', '.join(unknown)}. "
+            f"Runs: {', '.join(available)}",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    runs = [each for name, each in available.items() if not run or name in run]
+    questions = _questions(settings, dataset, split)
+    if question:
+        missing = sorted(set(question) - {each.id for each in questions})
+        if missing:
+            typer.echo(
+                f"No such question in {dataset} {split}: {', '.join(missing)}",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        questions = [each for each in questions if each.id in question]
+    questions = questions[:limit]
+    files = config_files()
+    folder = settings.eval_root / dataset / f"retrieval_{split}"
+    for each in runs:
+        # A variant's database: its file over the current ones.
+        own = files + [variant_file(dataset, each.variant)] if each.variant else files
+        run_settings = load_settings(own) if each.variant else settings
+        retrieval = RetrievalSettings.model_validate(
+            run_settings.retrieval.model_dump() | dict(each.changes)
+        )
+        try:
+            results, info = asyncio.run(
+                _evaluate_retrieval(
+                    run_settings, each, retrieval, dataset, split, questions
+                )
+            )
+        except (ValueError, OperationalError) as error:
+            # OperationalError: also a database that doesn't exist yet.
+            reason = error.orig if isinstance(error, OperationalError) else error
+            typer.echo(
+                f"Database {run_settings.postgres_db}: {reason}. It must be imported "
+                f"and processed with CONFIG_FILE={os.pathsep.join(map(str, own))}",
+                err=True,
+            )
+            raise typer.Exit(code=1) from None
+        _write_jsonl(folder / f"{each.name}.jsonl", results)
+        (folder / f"{each.name}.json").write_text(
+            info.model_dump_json(indent=2) + "\n", encoding="utf-8"
+        )
+        top5 = sum(recall(result.rank, 5) for result in results)
+        typer.echo(
+            f"{each.name}: the PDF in the top 5 for {top5:,} of {len(results):,} "
+            "questions"
+        )
+    typer.echo(f"Results: {folder}")
+    # Every dataset's runs so far: the rule decides across datasets.
+    found = {
+        name: read_runs(settings.eval_root / name / f"retrieval_{split}")
+        for name in DATASETS
+    }
+    report = settings.eval_root / f"retrieval_{split}.md"
+    report.write_text(
+        retrieval_report(split, {name: runs for name, runs in found.items() if runs}),
+        encoding="utf-8",
+    )
+    typer.echo(f"Report: {report}")
+
+
+def _questions(
+    settings: Settings,
+    dataset: Literal["finqa", "tatdqa", "financebench"],
+    split: str,
+) -> list[Question]:
+    """A split's questions; exits with a message if the benchmark data is missing."""
+    root = settings.benchmarks_root
+    try:
+        questions = (
+            load_financebench_questions(root, FINANCEBENCH_SPLITS)
+            if dataset == "financebench"
+            else load_t2_questions(root, dataset)
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(f"Benchmark data error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    return [question for question in questions if question.split == split]
+
+
+def _progress(name: str, total: int, done: int) -> None:
+    if done % 50 == 0 or done == total:
+        typer.echo(f"{name}: {done}/{total}")
+
+
+def _git_commit() -> tuple[str | None, bool | None]:
+    """The checked-out commit, and whether any file differs from it or is new;
+    None for both outside a git checkout."""
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+    return commit, bool(status)
 
 
 def _evaluate[Item, Result](

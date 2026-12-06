@@ -1,10 +1,12 @@
 """Typed settings: non-secret values from conf/config.yaml, secrets from the environment and .env."""
 
 import os
+from collections.abc import Sequence
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, SecretStr
+from pydantic import AfterValidator, BaseModel, Field, SecretStr
 from pydantic_settings import (
     BaseSettings,
     InitSettingsSource,
@@ -14,6 +16,19 @@ from pydantic_settings import (
 )
 
 DEFAULT_CONFIG_FILE = "conf/config.yaml"
+# The files load_settings gives the one Settings it creates; None: CONFIG_FILE's.
+_FILES: ContextVar[Sequence[Path] | None] = ContextVar("config_files", default=None)
+
+
+def config_files() -> list[Path]:
+    """The config files CONFIG_FILE names, or conf/config.yaml without it.
+
+    Relative to the current working directory, so run from the project root.
+    Several files are separated like PATH, for example
+    conf/config.yaml:conf/eval/finqa.yaml; later files win key by key.
+    """
+    names = os.environ.get("CONFIG_FILE", DEFAULT_CONFIG_FILE)
+    return [Path(name) for name in names.split(os.pathsep)]
 
 
 class LoggingSettings(BaseModel):
@@ -39,16 +54,40 @@ class EmbeddingsSettings(BaseModel):
     timeout_seconds: float
 
 
+def _each_once[T](items: list[T]) -> list[T]:
+    if len(set(items)) < len(items):
+        raise ValueError("a value is listed more than once")
+    return items
+
+
+# What the chunker can write above each chunk's text.
+ContextField = Literal["company", "year", "heading"]
+
+
 class ChunkingSettings(BaseModel):
     text_tokens: int
     max_tokens: int
     tables: Literal["whole", "rows"]
+    context: Annotated[list[ContextField], AfterValidator(_each_once)]
+
+
+# The two searches whose results are merged: BM25 and vectors.
+Search = Literal["keyword", "vector"]
+# How keyword search ranks: pg_textsearch's BM25, or Postgres's own ts_rank_cd.
+KeywordRanking = Literal["bm25", "ts_rank_cd"]
 
 
 class RetrievalSettings(BaseModel):
     candidates: int
     rrf_k: int
     results: int
+    searches: Annotated[list[Search], Field(min_length=1), AfterValidator(_each_once)]
+    keyword_ranking: KeywordRanking
+    # The searches that get the question without its companies' names.
+    names_removed_from: Annotated[list[Search], AfterValidator(_each_once)]
+    # True: a table takes one place and comes back whole if it fits
+    # table_tokens. False: each part or row is a result of its own.
+    whole_tables: bool
     table_tokens: int
     # Only false until step 18 adds the reranker, so true stops at startup.
     reranker: Literal[False]
@@ -91,12 +130,8 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        # Relative to the current working directory, so run from the project root.
-        # Several files are separated like PATH, for example
-        # conf/config.yaml:conf/eval/finqa.yaml; later files win key by key.
-        names = os.environ.get("CONFIG_FILE", DEFAULT_CONFIG_FILE)
-        config_files = [Path(name) for name in names.split(os.pathsep)]
-        for config_file in config_files:
+        files = _FILES.get() or config_files()
+        for config_file in files:
             if not config_file.is_file():
                 raise FileNotFoundError(
                     f"Config file not found: {config_file.resolve()}. "
@@ -112,9 +147,18 @@ class Settings(BaseSettings):
         return (
             init_settings,
             logging_level,
-            YamlConfigSettingsSource(
-                settings_cls, yaml_file=config_files, deep_merge=True
-            ),
+            YamlConfigSettingsSource(settings_cls, yaml_file=files, deep_merge=True),
             env_settings,
             dotenv_settings,
         )
+
+
+def load_settings(files: Sequence[Path]) -> Settings:
+    """Settings from these config files instead of CONFIG_FILE's, such as a
+    benchmark's variant database next to its own; the environment stays as it
+    is."""
+    token = _FILES.set(files)
+    try:
+        return Settings()
+    finally:
+        _FILES.reset(token)

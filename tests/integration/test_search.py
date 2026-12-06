@@ -4,17 +4,23 @@ The chunks are written directly, with small hand-made vectors: no parser, no TEI
 """
 
 import asyncio
-import secrets
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import UTC, datetime
 
 import pytest
-from helpers import FakeTei, in_transaction
+from helpers import (
+    FAR,
+    NEAR,
+    FakeTei,
+    add_company,
+    add_document,
+    in_transaction,
+    new_document,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from financial_rag.config import RetrievalSettings, Settings
-from financial_rag.db.models import BM25_INDEX, EMBEDDING_DIM, Chunk, Company, Document
+from financial_rag.config import KeywordRanking, RetrievalSettings, Search, Settings
+from financial_rag.db.models import BM25_INDEX, Chunk
 from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion.documents import (
     FAILED,
@@ -29,12 +35,16 @@ from financial_rag.query.search import Hit, keyword_search, search, vector_searc
 pytestmark = pytest.mark.integration
 
 QUESTION = "total revenue growth rate"
-# The question's vector, one close to it and one far from it. FakeTei gives
-# every question a vector in the direction of NEAR.
-NEAR = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
-FAR = [0.0, 1.0] + [0.0] * (EMBEDDING_DIM - 2)
 RETRIEVAL = RetrievalSettings(
-    candidates=50, rrf_k=60, results=10, table_tokens=3072, reranker=False
+    candidates=50,
+    rrf_k=60,
+    results=10,
+    searches=["keyword", "vector"],
+    keyword_ranking="bm25",
+    names_removed_from=["keyword"],
+    whole_tables=True,
+    table_tokens=3072,
+    reranker=False,
 )
 # A table chunk as the chunker writes it: caption, heading line, the line under
 # it, then rows.
@@ -42,59 +52,6 @@ TABLE_TOP = "Segments (in millions)\n\n| Segment | 2024 |\n| --- | --- |"
 CLOUD = "| Cloud | 120 |"
 SERVICES = "| Services | 80 |"
 HARDWARE = "| Hardware revenue growth | 40 |"
-
-
-async def add_company(session: AsyncSession, name: str) -> int:
-    company = Company(name=name)
-    session.add(company)
-    await session.flush()
-    return company.id
-
-
-async def add_document(
-    session: AsyncSession,
-    company_id: int,
-    texts: Sequence[str],
-    *,
-    status: str = PROCESSED,
-    vector: list[float] = FAR,
-    searchable: bool = True,
-) -> list[int]:
-    """A document with one chunk per text, all with `vector`; the chunks' ids."""
-    document_id = await new_document(session, company_id, status)
-    chunks = [
-        Chunk(
-            document_id=document_id,
-            company_id=company_id,
-            position=position,
-            kind="text" if searchable else "table",
-            page=1,
-            page_to=1,
-            table_index=None if searchable else 0,
-            searchable=searchable,
-            context="",
-            text=chunk_text,
-            embedding=vector if searchable else None,
-        )
-        for position, chunk_text in enumerate(texts)
-    ]
-    session.add_all(chunks)
-    await session.flush()
-    return [chunk.id for chunk in chunks]
-
-
-async def new_document(session: AsyncSession, company_id: int, status: str) -> int:
-    document = Document(
-        sha256=secrets.token_hex(32),
-        file_path=f"{secrets.token_hex(4)}.pdf",
-        file_size=1,
-        file_mtime=datetime(2026, 1, 1, tzinfo=UTC),
-        status=status,
-        company_id=company_id,
-    )
-    session.add(document)
-    await session.flush()
-    return document.id
 
 
 def table_text(*rows: str) -> str:
@@ -195,9 +152,19 @@ def ids(results: list[list[Hit]]) -> list[list[int]]:
     return [[hit.chunk_id for hit in hits] for hits in results]
 
 
-def keyword(settings: Settings, words: str, company_id: int | None) -> list[int]:
+# Every test of keyword search that doesn't depend on BM25 runs with both.
+RANKINGS: list[KeywordRanking] = ["bm25", "ts_rank_cd"]
+
+
+def keyword(
+    settings: Settings,
+    words: str,
+    company_id: int | None,
+    ranking: KeywordRanking = "bm25",
+) -> list[int]:
     return in_transaction(
-        settings, lambda session: keyword_search(session, words, company_id, 50)
+        settings,
+        lambda session: keyword_search(session, words, company_id, 50, ranking),
     )
 
 
@@ -207,8 +174,9 @@ def vector(settings: Settings, company_id: int | None) -> list[int]:
     )
 
 
+@pytest.mark.parametrize("ranking", RANKINGS)
 def test_a_chunk_is_found_without_every_word_of_the_question(
-    migrated: Settings,
+    migrated: Settings, ranking: KeywordRanking
 ) -> None:
     async def add(session: AsyncSession) -> tuple[int, int]:
         company = await add_company(session, "A")
@@ -225,12 +193,16 @@ def test_a_chunk_is_found_without_every_word_of_the_question(
     company, partial = in_transaction(migrated, add)
 
     # With the filter, Postgres scores the company's chunks one by one and
-    # gives the unrelated one 0; without it, the BM25 index finds the matches.
-    assert keyword(migrated, QUESTION, company) == [partial]
-    assert keyword(migrated, QUESTION, None) == [partial]
+    # BM25 gives the unrelated one 0; without it, the BM25 index finds the
+    # matches.
+    assert keyword(migrated, QUESTION, company, ranking) == [partial]
+    assert keyword(migrated, QUESTION, None, ranking) == [partial]
 
 
-def test_filtered_results_only_contain_the_chosen_company(migrated: Settings) -> None:
+@pytest.mark.parametrize("ranking", RANKINGS)
+def test_filtered_results_only_contain_the_chosen_company(
+    migrated: Settings, ranking: KeywordRanking
+) -> None:
     async def add(session: AsyncSession) -> tuple[int, int, int, int]:
         a, b = await add_company(session, "A"), await add_company(session, "B")
         [in_a] = await add_document(session, a, ["revenue growth"], vector=NEAR)
@@ -239,16 +211,17 @@ def test_filtered_results_only_contain_the_chosen_company(migrated: Settings) ->
 
     a, b, in_a, in_b = in_transaction(migrated, add)
 
-    assert keyword(migrated, QUESTION, a) == [in_a]
-    assert keyword(migrated, QUESTION, b) == [in_b]
+    assert keyword(migrated, QUESTION, a, ranking) == [in_a]
+    assert keyword(migrated, QUESTION, b, ranking) == [in_b]
     assert vector(migrated, a) == [in_a]
     assert vector(migrated, b) == [in_b]
-    assert set(keyword(migrated, QUESTION, None)) == {in_a, in_b}
+    assert set(keyword(migrated, QUESTION, None, ranking)) == {in_a, in_b}
     assert set(vector(migrated, None)) == {in_a, in_b}
 
 
+@pytest.mark.parametrize("ranking", RANKINGS)
 def test_documents_with_any_other_status_are_never_returned(
-    migrated: Settings,
+    migrated: Settings, ranking: KeywordRanking
 ) -> None:
     async def add(session: AsyncSession) -> tuple[int, int]:
         company = await add_company(session, "A")
@@ -267,7 +240,7 @@ def test_documents_with_any_other_status_are_never_returned(
     company, processed = in_transaction(migrated, add)
 
     for company_filter in (company, None):
-        assert keyword(migrated, QUESTION, company_filter) == [processed]
+        assert keyword(migrated, QUESTION, company_filter, ranking) == [processed]
         assert vector(migrated, company_filter) == [processed]
 
 
@@ -297,14 +270,17 @@ def test_the_filter_never_hides_matching_chunks_of_the_chosen_company(
         await session.execute(text("DROP INDEX ix_chunks_company_id"))
         scans = text("SELECT pg_stat_get_xact_numscans(CAST(:index AS regclass))")
         before = await session.scalar(scans, {"index": BM25_INDEX})
-        ids = await keyword_search(session, QUESTION, chosen, 50)
+        ids = await keyword_search(session, QUESTION, chosen, 50, "bm25")
         after = await session.scalar(scans, {"index": BM25_INDEX})
         return after - before, ids
 
     assert rolled_back(migrated, bm25_first) == (1, [match])
 
 
-def test_chunks_that_arent_searchable_are_never_returned(migrated: Settings) -> None:
+@pytest.mark.parametrize("ranking", RANKINGS)
+def test_chunks_that_arent_searchable_are_never_returned(
+    migrated: Settings, ranking: KeywordRanking
+) -> None:
     async def add(session: AsyncSession) -> tuple[int, int]:
         company = await add_company(session, "A")
         # Row mode's whole table: stored next to its rows, never ranked.
@@ -317,12 +293,13 @@ def test_chunks_that_arent_searchable_are_never_returned(migrated: Settings) -> 
     company, searchable = in_transaction(migrated, add)
 
     for company_filter in (company, None):
-        assert keyword(migrated, QUESTION, company_filter) == [searchable]
+        assert keyword(migrated, QUESTION, company_filter, ranking) == [searchable]
         assert vector(migrated, company_filter) == [searchable]
 
 
+@pytest.mark.parametrize("ranking", RANKINGS)
 def test_keyword_search_keeps_working_with_a_generic_plan(
-    migrated: Settings,
+    migrated: Settings, ranking: KeywordRanking
 ) -> None:
     """psycopg prepares a query after 5 runs, and Postgres may then plan it
     without the question's value."""
@@ -336,13 +313,19 @@ def test_keyword_search_keeps_working_with_a_generic_plan(
 
     async def repeated(session: AsyncSession) -> list[list[int]]:
         await session.execute(text("SET LOCAL plan_cache_mode = force_generic_plan"))
-        return [await keyword_search(session, QUESTION, company, 50) for _ in range(7)]
+        return [
+            await keyword_search(session, QUESTION, company, 50, ranking)
+            for _ in range(7)
+        ]
 
     assert rolled_back(migrated, repeated) == [[match]] * 7
 
 
+@pytest.mark.parametrize("ranking", RANKINGS)
 @pytest.mark.parametrize("words", ["the of", ""])
-def test_words_that_match_nothing_find_nothing(migrated: Settings, words: str) -> None:
+def test_words_that_match_nothing_find_nothing(
+    migrated: Settings, words: str, ranking: KeywordRanking
+) -> None:
     async def add(session: AsyncSession) -> int:
         company = await add_company(session, "A")
         await add_document(session, company, ["the revenue of the year"])
@@ -350,8 +333,45 @@ def test_words_that_match_nothing_find_nothing(migrated: Settings, words: str) -
 
     company = in_transaction(migrated, add)
 
-    assert keyword(migrated, words, company) == []
-    assert keyword(migrated, words, None) == []
+    assert keyword(migrated, words, company, ranking) == []
+    assert keyword(migrated, words, None, ranking) == []
+
+
+def test_ts_rank_cd_ranks_chunks_with_more_of_the_words_first(
+    migrated: Settings,
+) -> None:
+    async def add(session: AsyncSession) -> tuple[int, list[int]]:
+        company = await add_company(session, "A")
+        # First by id, but with only one of the words.
+        ids = await add_document(session, company, ["revenue", "total revenue growth"])
+        return company, ids
+
+    company, [one, three] = in_transaction(migrated, add)
+
+    assert keyword(migrated, QUESTION, company, "ts_rank_cd") == [three, one]
+
+
+def test_search_uses_the_configured_ranking(migrated: Settings) -> None:
+    async def add(session: AsyncSession) -> tuple[int, int, int]:
+        company = await add_company(session, "A")
+        # "revenue" is in every chunk, "growth" only in one: BM25 weighs the
+        # rare word more, ts_rank_cd counts the matches.
+        [common, rare] = await add_document(
+            session, company, ["revenue revenue revenue", "growth"]
+        )
+        await add_document(session, company, ["revenue and costs"] * 5)
+        return company, common, rare
+
+    company, common, rare = in_transaction(migrated, add)
+    keyword_only = RETRIEVAL.model_copy(update={"searches": ["keyword"]})
+
+    def first(ranking: KeywordRanking) -> int:
+        settings = keyword_only.model_copy(update={"keyword_ranking": ranking})
+        [hits] = run_search(migrated, QUESTION, [company], retrieval=settings)
+        return hits[0].chunk_id
+
+    assert first("bm25") == rare
+    assert first("ts_rank_cd") == common
 
 
 def test_search_returns_one_list_per_company(migrated: Settings) -> None:
@@ -394,47 +414,79 @@ def test_search_without_a_company_covers_all_companies(migrated: Settings) -> No
     assert {hit.chunk_id for hit in hits} == chunks
 
 
-def test_search_merges_both_searches(migrated: Settings) -> None:
-    async def add(session: AsyncSession) -> tuple[int, list[int]]:
-        company = await add_company(session, "A")
-        # Found by words and vector, by vector only (no question word, and
-        # second by id among the vectors at distance 0), and by words with a
-        # vector far from the question's.
-        both = await add_document(session, company, ["revenue growth"], vector=NEAR)
-        vector_only = await add_document(
-            session, company, ["board of directors"], vector=NEAR
-        )
-        words = await add_document(session, company, ["revenue"], vector=FAR)
-        return company, both + words + vector_only
+async def add_three_chunks(session: AsyncSession) -> tuple[int, dict[str, int]]:
+    """A company with three chunks: found by words and vector, by vector only
+    (no question word, and second by id among the vectors at distance 0), and
+    by words with a vector far from the question's."""
+    company = await add_company(session, "A")
+    [both] = await add_document(session, company, ["revenue growth"], vector=NEAR)
+    [vector_only] = await add_document(
+        session, company, ["board of directors"], vector=NEAR
+    )
+    [words] = await add_document(session, company, ["revenue"], vector=FAR)
+    return company, {"both": both, "vector_only": vector_only, "words": words}
 
-    company, expected = in_transaction(migrated, add)
+
+def test_search_merges_both_searches(migrated: Settings) -> None:
+    company, chunks = in_transaction(migrated, add_three_chunks)
 
     [hits] = run_search(migrated, QUESTION, [company])
 
+    expected = [chunks["both"], chunks["words"], chunks["vector_only"]]
     assert [hit.chunk_id for hit in hits] == expected
     assert [hit.score for hit in hits] == pytest.approx(
         [2 / 61, 1 / 62 + 1 / 63, 1 / 62]
     )
 
 
+@pytest.mark.parametrize(
+    ("search", "expected"),
+    [
+        ("keyword", ["both", "words"]),
+        ("vector", ["both", "vector_only", "words"]),
+    ],
+)
+def test_one_search_alone_keeps_its_own_order(
+    migrated: Settings, search: Search, expected: list[str]
+) -> None:
+    company, chunks = in_transaction(migrated, add_three_chunks)
+    tei = FakeTei()
+    alone = RETRIEVAL.model_copy(update={"searches": [search]})
+
+    [hits] = run_search(migrated, QUESTION, [company], tei, alone)
+
+    assert [hit.chunk_id for hit in hits] == [chunks[name] for name in expected]
+    assert [hit.score for hit in hits] == pytest.approx(
+        [1 / (61 + rank) for rank in range(len(expected))]
+    )
+    # The question is only embedded for vector search.
+    assert tei.embedded == ([[QUESTION]] if search == "vector" else [])
+
+
+VISA_AND_AMEX = "What was the revenue of Visa and American Express?"
+
+
+async def add_visa_and_amex(session: AsyncSession) -> tuple[int, int, int, int, int]:
+    visa = await add_company(session, "Visa Inc.")
+    amex = await add_company(session, "American Express")
+    # Same vector distance; the partnership chunk comes first by id.
+    [partnership, revenue] = await add_document(
+        session,
+        visa,
+        ["American Express partnership", "Visa revenue"],
+        vector=NEAR,
+    )
+    [amex_revenue] = await add_document(session, amex, ["revenue"])
+    return visa, amex, partnership, revenue, amex_revenue
+
+
 def test_names_of_every_named_company_are_removed_from_keyword_search(
     migrated: Settings,
 ) -> None:
-    async def add(session: AsyncSession) -> tuple[int, int, int, int, int]:
-        visa = await add_company(session, "Visa Inc.")
-        amex = await add_company(session, "American Express")
-        # Same vector distance; the partnership chunk comes first by id.
-        [partnership, revenue] = await add_document(
-            session,
-            visa,
-            ["American Express partnership", "Visa revenue"],
-            vector=NEAR,
-        )
-        [amex_revenue] = await add_document(session, amex, ["revenue"])
-        return visa, amex, partnership, revenue, amex_revenue
-
-    visa, amex, partnership, revenue, amex_revenue = in_transaction(migrated, add)
-    question = "What was the revenue of Visa and American Express?"
+    visa, amex, partnership, revenue, amex_revenue = in_transaction(
+        migrated, add_visa_and_amex
+    )
+    question = VISA_AND_AMEX
     tei = FakeTei()
 
     results = run_search(migrated, question, [visa, amex], tei)
@@ -444,6 +496,34 @@ def test_names_of_every_named_company_are_removed_from_keyword_search(
     assert ids(results) == [[revenue, partnership], [amex_revenue]]
     # Vector search gets the whole question.
     assert tei.embedded == [[question]]
+
+
+@pytest.mark.parametrize(
+    ("removed_from", "names_in_words", "names_in_vector"),
+    [
+        ([], True, True),
+        (["vector"], True, False),
+        (["keyword", "vector"], False, False),
+    ],
+)
+def test_names_are_removed_only_from_the_searches_the_setting_names(
+    migrated: Settings,
+    removed_from: list[Search],
+    names_in_words: bool,
+    names_in_vector: bool,
+) -> None:
+    visa, amex, partnership, revenue, _ = in_transaction(migrated, add_visa_and_amex)
+    tei = FakeTei()
+    settings = RETRIEVAL.model_copy(update={"names_removed_from": removed_from})
+
+    results = run_search(migrated, VISA_AND_AMEX, [visa, amex], tei, settings)
+
+    # The names in the words put the partnership chunk first in Visa's list.
+    assert ids(results)[0] == (
+        [partnership, revenue] if names_in_words else [revenue, partnership]
+    )
+    without = "What was the revenue of and ?"
+    assert tei.embedded == [[VISA_AND_AMEX if names_in_vector else without]]
 
 
 def test_search_returns_at_most_the_configured_number_of_results(
@@ -516,6 +596,28 @@ def test_a_table_over_the_limit_comes_back_as_the_part_or_row_that_matched(
     [hit] = hits
     assert (hit.kind, hit.page, hit.page_to) == ("row" if rows else "table", 2, 2)
     assert hit.text == table_text(HARDWARE)
+
+
+def test_without_whole_tables_each_row_is_a_result_of_its_own(
+    migrated: Settings,
+) -> None:
+    async def add(session: AsyncSession) -> tuple[int, int, int]:
+        company = await add_company(session, "A")
+        [_, cloud, hardware] = await add_table(
+            session, company, [[CLOUD, HARDWARE]], rows=True
+        )
+        return company, cloud, hardware
+
+    company, cloud, hardware = in_transaction(migrated, add)
+    rows_only = RETRIEVAL.model_copy(update={"whole_tables": False})
+
+    [hits] = run_search(migrated, QUESTION, [company], retrieval=rows_only)
+
+    # Hardware matches the words, and both rows the vector: two places, each
+    # with its own row only.
+    assert [hit.chunk_id for hit in hits] == [hardware, cloud]
+    assert [hit.kind for hit in hits] == ["row", "row"]
+    assert [hit.text for hit in hits] == [table_text(HARDWARE), table_text(CLOUD)]
 
 
 def test_a_table_takes_one_place_among_the_results(migrated: Settings) -> None:

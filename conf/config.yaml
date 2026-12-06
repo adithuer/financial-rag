@@ -45,6 +45,12 @@ chunking:
   # rows: each data row is a chunk with the caption and heading, and the whole
   # table is stored too, not searched; step 17 compares the two.
   tables: whole
+  # Lines written above each chunk's text, any of company, year (the report
+  # year) and heading (the last section heading at or before the chunk), as in
+  # "Company: 3M Company". A field without a value is left out. The token
+  # limits above count the chunk's own text only. Empty: the chunk as it is;
+  # step 17 measures each field.
+  context: []
 
 retrieval:
   # Chunks each search, BM25 and vectors, passes on to be merged.
@@ -52,12 +58,28 @@ retrieval:
   # Reciprocal rank fusion: a chunk gets 1 / (rrf_k + its rank) from each
   # search that found it. 60 is the usual value (Azure AI Search, Elasticsearch).
   rrf_k: 60
-  # Results per company, after merging. The parts and rows of a table take
-  # one place, at the best one's rank.
+  # Results per company, after merging.
   results: 10
-  # A matched part or row comes back as its whole table, caption and heading
-  # once, if that has at most this many tokens; otherwise it comes back alone.
-  # 3 x chunking.max_tokens: a table in up to three parts always fits.
+  # The searches whose results are merged: keyword (BM25) and vector. With
+  # only one, its results keep their own order.
+  searches: [keyword, vector]
+  # How keyword search ranks: bm25 (pg_textsearch, with word statistics over
+  # all chunks) or ts_rank_cd (Postgres's own ranking, without them and
+  # without an index: for step 17's comparison inside one company).
+  keyword_ranking: bm25
+  # The searches that don't see the names of the question's companies. After
+  # the filter, every chunk belongs to them, but chunks that repeat a name
+  # would still rank higher.
+  names_removed_from: [keyword]
+  # true: the parts and rows of a table take one place, at the best one's
+  # rank, and come back as the whole table if it fits table_tokens. false:
+  # each part or row is a result of its own ("rows only" with
+  # chunking.tables: rows).
+  whole_tables: true
+  # With whole_tables, a matched part or row comes back as its whole table,
+  # caption and heading once, if that has at most this many tokens; otherwise
+  # it comes back alone. 3 x chunking.max_tokens: a table in up to three parts
+  # always fits.
   table_tokens: 3072
   # The reranker (step 18) reorders the merged results. Only false until
   # step 18 adds it.

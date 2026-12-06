@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -252,9 +253,11 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
         def load_models(self) -> None:
             calls.append("load_models")
 
-    async def fake_run_worker(settings: Settings, parser: FakeParser) -> None:
+    async def fake_run_worker(
+        settings: Settings, parser: FakeParser, until_done: bool
+    ) -> None:
         assert isinstance(parser, FakeParser)
-        calls.append(("run_worker", settings.postgres_db))
+        calls.append(("run_worker", settings.postgres_db, until_done))
 
     def fake_check_embeddings(settings: Settings) -> None:
         calls.append("check_embeddings")
@@ -275,8 +278,17 @@ def test_worker_command_loads_the_models_before_it_starts(
         "check_embeddings",
         (Path(".data/models/docling"), Path(".data/parsed"), False),
         "load_models",
-        ("run_worker", "test-db"),
+        ("run_worker", "test-db", False),
     ]
+
+
+def test_worker_command_until_done_tells_the_worker(
+    worker_calls: list[object],
+) -> None:
+    result = runner.invoke(cli.app, ["worker", "--until-done"])
+
+    assert result.exit_code == 0
+    assert worker_calls[-1] == ("run_worker", "test-db", True)
 
 
 def test_worker_command_does_not_start_without_its_models(
@@ -291,7 +303,7 @@ def test_worker_command_does_not_start_without_its_models(
 
     assert result.exit_code == 1
     assert isinstance(result.exception, FileNotFoundError)
-    assert ("run_worker", "test-db") not in worker_calls
+    assert ("run_worker", "test-db", False) not in worker_calls
 
 
 def test_companies_load_prints_counts(
@@ -444,6 +456,50 @@ def test_eval_companies_in_another_datasets_database(
     assert result.stderr == (
         "Database test-db: 1 of 1 questions have no document with a company\n"
     )
+
+
+def test_eval_retrieval_runs_only_the_questions_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    questions = [fake_question(n, "dev") for n in (1, 2, 3)]
+    monkeypatch.setattr(cli, "load_t2_questions", lambda root, name: questions)
+    searched: list[str] = []
+
+    async def fake_evaluate(*args: Any) -> Any:
+        searched.extend(question.id for question in args[-1])
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(cli, "_evaluate_retrieval", fake_evaluate)
+    result = runner.invoke(
+        cli.app,
+        [
+            *("eval", "retrieval", "finqa", "--run", "baseline"),
+            *("--question", "finqa_dev_3", "--question", "finqa_dev_1"),
+        ],
+    )
+
+    assert result.exit_code == 1
+    # In the split's order.
+    assert searched == ["finqa_dev_1", "finqa_dev_3"]
+
+
+def test_eval_retrieval_stops_at_an_unknown_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        cli, "load_t2_questions", lambda root, name: [fake_question(1, "dev")]
+    )
+
+    async def fake_evaluate(*args: Any) -> Any:
+        raise AssertionError("no database is opened")
+
+    monkeypatch.setattr(cli, "_evaluate_retrieval", fake_evaluate)
+    result = runner.invoke(
+        cli.app, ["eval", "retrieval", "finqa", "--question", "finqa_test_1"]
+    )
+
+    assert result.exit_code == 1
+    assert result.stderr == "No such question in finqa dev: finqa_test_1\n"
 
 
 def test_import_missing_archive() -> None:

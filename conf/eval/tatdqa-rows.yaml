@@ -1,0 +1,11 @@
+# TAT-DQA in row mode (step 17),
+# over conf/config.yaml and conf/eval/tatdqa.yaml:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/tatdqa.yaml:conf/eval/tatdqa-rows.yaml uv run financial-rag ...
+# Only what differs from tatdqa.yaml: its own database and one chunking
+# setting. Parsing reuses tatdqa.yaml's parsed_root.
+
+# Create it with `financial-rag db create`.
+postgres_db: eval_tatdqa_rows
+
+chunking:
+  tables: rows

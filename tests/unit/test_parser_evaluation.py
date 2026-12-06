@@ -8,7 +8,12 @@ import pypdfium2
 import pytest
 from docling.exceptions import ConversionError
 
-from financial_rag.evaluation.benchmarks import FinqaPage, PageBreak, TablePage
+from financial_rag.evaluation.benchmarks import (
+    FinqaPage,
+    PageBreak,
+    TablePage,
+    row_label,
+)
 from financial_rag.evaluation.parser import (
     BreakResult,
     FinqaPageResult,
@@ -19,7 +24,6 @@ from financial_rag.evaluation.parser import (
     has_text,
     merged_across,
     parser_report,
-    row_label,
     score_tables,
     table_html,
     tables_markdown,

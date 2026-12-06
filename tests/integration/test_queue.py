@@ -1,6 +1,7 @@
 """The job queue against a real Postgres: enqueue() and run_worker()."""
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
 from financial_rag.db.models import Document
+from financial_rag.ingestion import queue
 from financial_rag.ingestion.importer import import_archive
-from financial_rag.ingestion.queue import RETRIES, enqueue
+from financial_rag.ingestion.parsing.model import ParsedDocument
+from financial_rag.ingestion.queue import RETRIES, enqueue, run_worker
 
 pytestmark = pytest.mark.integration
 
@@ -119,3 +122,95 @@ def test_failing_document_is_retried_then_marked_failed(
     assert sorted(jobs.values()) == sorted(
         [("failed", 1 + RETRIES)] + [("succeeded", 1)] * (len(ids) - 1)
     )
+
+
+class FailsOnce(FakeParser):
+    """Fails the `at`-th document it is given, from 1, after `seconds`; parses
+    the others like FakeParser."""
+
+    def __init__(self, at: int, seconds: float) -> None:
+        super().__init__()
+        self.at, self.seconds, self.calls = at, seconds, 0
+
+    def parse(self, pdf: bytes) -> ParsedDocument:
+        self.calls += 1
+        if self.calls == self.at:
+            time.sleep(self.seconds)
+            raise RuntimeError("fails once")
+        return super().parse(pdf)
+
+
+def run_until_done(settings: Settings, parser: FakeParser, timeout: float = 30) -> None:
+    asyncio.run(
+        asyncio.wait_for(run_worker(settings, parser, until_done=True), timeout)
+    )
+
+
+def registered_workers(settings: Settings) -> Any:
+    return in_transaction(
+        settings,
+        lambda session: session.scalar(
+            text("SELECT count(*) FROM procrastinate_workers")
+        ),
+    )
+
+
+def test_until_done_the_worker_returns_once_every_document_is_processed(
+    settings_with_archive: Settings, ids: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(queue, "DONE_CHECK_SECONDS", 0.2)
+
+    run_until_done(settings_with_archive, FakeParser())
+
+    assert statuses(settings_with_archive) == dict.fromkeys(ids, "processed")
+    assert registered_workers(settings_with_archive) == 0
+
+
+def test_until_done_the_worker_waits_for_a_running_job_and_its_retry(
+    settings_with_archive: Settings, ids: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(queue, "DONE_CHECK_SECONDS", 0.2)
+    # The last document fails slowly: checks find no waiting job while it
+    # runs, then only its retry, scheduled RETRY_WAIT_SECONDS later.
+    parser = FailsOnce(at=len(ids), seconds=1)
+
+    run_until_done(settings_with_archive, parser)
+
+    assert statuses(settings_with_archive) == dict.fromkeys(ids, "processed")
+    attempts = in_transaction(
+        settings_with_archive,
+        lambda session: session.scalars(
+            text("SELECT attempts FROM procrastinate_jobs ORDER BY attempts")
+        ),
+    )
+    assert list(attempts) == [1] * (len(ids) - 1) + [2]
+
+
+def test_until_done_a_worker_without_jobs_returns_at_once(migrated: Settings) -> None:
+    start = time.monotonic()
+
+    run_until_done(migrated, FakeParser())
+
+    # It checks before it waits.
+    assert time.monotonic() - start < queue.DONE_CHECK_SECONDS
+
+
+def test_a_job_whose_worker_died_is_queued_again(
+    settings_with_archive: Settings, ids: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(queue, "DONE_CHECK_SECONDS", 0.2)
+    # As a killed worker leaves it: running, with no worker that sends heartbeats.
+    in_transaction(
+        settings_with_archive,
+        lambda session: session.execute(
+            text(
+                "UPDATE procrastinate_jobs SET status = 'doing'"
+                " WHERE id = (SELECT min(id) FROM procrastinate_jobs)"
+            )
+        ),
+    )
+
+    # Without the retry, the worker would wait for that job for ever.
+    run_until_done(settings_with_archive, FakeParser(), timeout=15)
+
+    assert statuses(settings_with_archive) == dict.fromkeys(ids, "processed")

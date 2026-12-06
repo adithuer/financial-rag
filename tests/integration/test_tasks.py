@@ -20,7 +20,7 @@ from helpers import (
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from financial_rag.config import ChunkingSettings, Settings
+from financial_rag.config import ChunkingSettings, ContextField, Settings
 from financial_rag.db.models import Chunk, Company, Document, ReviewItem
 from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.ingestion import tasks
@@ -32,7 +32,7 @@ from financial_rag.ingestion.tasks import mark_failed, process_document
 pytestmark = pytest.mark.integration
 
 METADATA = read_metadata(FIXTURES.parent / "metadata.csv")
-WHOLE = ChunkingSettings(text_tokens=512, max_tokens=1024, tables="whole")
+WHOLE = ChunkingSettings(text_tokens=512, max_tokens=1024, tables="whole", context=[])
 ROWS = WHOLE.model_copy(update={"tables": "rows"})
 
 
@@ -94,6 +94,7 @@ class StoredChunk(NamedTuple):
     kind: str
     searchable: bool
     company: str | None
+    context: str
     text: str
     # The first value of its vector: FakeTei puts the text's number of words there.
     vector: float | None
@@ -109,6 +110,7 @@ def stored_chunks(settings: Settings) -> list[StoredChunk]:
                 Chunk.kind,
                 Chunk.searchable,
                 Company.name,
+                Chunk.context,
                 Chunk.text,
                 Chunk.embedding,
             )
@@ -453,6 +455,92 @@ def test_a_company_changed_while_embedding_reaches_the_chunks(
 
     tei = FakeTei(while_embedding=import_new_company)
     process(migrated, archive, document_id, FakeParser(report(2)), tei)
+
+    assert statuses(migrated)[document_id] == "processed"
+    assert {c.company for c in stored_chunks(migrated)} == {"Muster Holding AG"}
+
+
+def test_context_lines_are_stored_and_embedded(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    tei = FakeTei()
+    every_field = WHOLE.model_copy(update={"context": ["company", "year", "heading"]})
+
+    process(migrated, archive, document_id, FakeParser(report(2)), tei, every_field)
+
+    chunks = stored_chunks(migrated)
+    lines = "Company: Muster AG\nYear: 2024\nSection: Note {}"
+    # The table comes after Note 1.
+    assert [c.context for c in chunks] == [
+        lines.format(0),
+        lines.format(1),
+        lines.format(1),
+    ]
+    assert all(c.text.startswith(c.context + "\n\n") for c in chunks)
+    assert tei.embedded == [[c.text for c in chunks]]
+
+
+@pytest.mark.parametrize(
+    ("field", "row", "line"),
+    [
+        (
+            "company",
+            DocumentMetadata(company="Muster Holding AG"),
+            "Company: Muster Holding AG",
+        ),
+        (
+            "year",
+            DocumentMetadata(company="Muster AG", report_year=2025),
+            "Year: 2025",
+        ),
+    ],
+)
+def test_a_context_value_changed_while_embedding_makes_the_job_retry(
+    migrated: Settings,
+    archive: Path,
+    ids: dict[str, int],
+    field: ContextField,
+    row: DocumentMetadata,
+    line: str,
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    chunking = WHOLE.model_copy(update={"context": [field]})
+
+    def import_change() -> None:
+        changed = METADATA | {"de_basic.pdf": row}
+        in_transaction(
+            migrated, lambda session: import_archive(session, archive, changed)
+        )
+
+    tei = FakeTei(while_embedding=import_change)
+    with pytest.raises(RuntimeError, match="changed meanwhile"):
+        process(migrated, archive, document_id, FakeParser(report(2)), tei, chunking)
+
+    assert statuses(migrated)[document_id] == "registered"
+    assert stored_chunks(migrated) == []
+
+    # The retry writes the new value.
+    process(migrated, archive, document_id, FakeParser(report(2)), chunking=chunking)
+    assert {c.context for c in stored_chunks(migrated)} == {line}
+
+
+def test_a_change_to_a_value_no_line_shows_doesnt_stop_the_document(
+    migrated: Settings, archive: Path, ids: dict[str, int]
+) -> None:
+    document_id = ids["de_basic.pdf"]
+    # Only the company changes: a row without the year would clear it.
+    row = DocumentMetadata(company="Muster Holding AG", report_year=2024)
+    changed = METADATA | {"de_basic.pdf": row}
+
+    def import_new_company() -> None:
+        in_transaction(
+            migrated, lambda session: import_archive(session, archive, changed)
+        )
+
+    tei = FakeTei(while_embedding=import_new_company)
+    only_year = WHOLE.model_copy(update={"context": ["year"]})
+    process(migrated, archive, document_id, FakeParser(report(2)), tei, only_year)
 
     assert statuses(migrated)[document_id] == "processed"
     assert {c.company for c in stored_chunks(migrated)} == {"Muster Holding AG"}

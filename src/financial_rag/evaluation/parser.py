@@ -2,7 +2,6 @@
 FinQA's numbers looked up in our tables, and merges at labelled page breaks."""
 
 import html
-import re
 from collections import Counter
 from importlib.metadata import version
 from itertools import product
@@ -24,6 +23,7 @@ from financial_rag.evaluation.benchmarks import (
     FinqaPage,
     PageBreak,
     TablePage,
+    row_label,
 )
 from financial_rag.ingestion.parsing.model import ParsedDocument, Table
 from financial_rag.ingestion.parsing.parser import Parser
@@ -164,15 +164,6 @@ def evaluate_page(parser: Parser, root: Path, page: TablePage) -> PageResult:
         has_text=has_text(pdf),
         failed=failed,
     )
-
-
-def row_label(text: str) -> str:
-    """A row label as compared: lowercase letters and digits only.
-
-    Drops what differs between FinQA's text and ours: spaces ("PricePaid"),
-    punctuation, dot leaders, and the � Docling reads for some of them.
-    """
-    return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
 def table_rows(table: Table) -> list[list[str]]:

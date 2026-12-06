@@ -2,11 +2,12 @@
 
 Both searches only rank searchable chunks of processed documents, and only
 those of the given company: the filter is part of the query, so nothing of
-another company takes a place in the results. Keyword search (BM25) doesn't see
-the companies' names: after the filter, every chunk belongs to the company, and
-chunks that repeat its name would still rank higher. Reciprocal rank fusion
-(RRF) merges the two result lists. A table takes one place, and comes back
-whole if it isn't too long.
+another company takes a place in the results. By default, keyword search (BM25)
+doesn't see the companies' names: after the filter, every chunk belongs to the
+company, and chunks that repeat its name would still rank higher. Reciprocal
+rank fusion (RRF) merges the two result lists. By default, a table takes one
+place, and comes back whole if it isn't too long. The settings can turn each
+search, the names and the whole tables on or off, so step 17 can measure them.
 """
 
 import re
@@ -15,10 +16,19 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 
 import httpx
-from sqlalchemy import ColumnExpressionArgument, Float, func, select, tuple_
+from sqlalchemy import (
+    ColumnExpressionArgument,
+    Float,
+    Text,
+    cast,
+    func,
+    select,
+    tuple_,
+)
+from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from financial_rag.config import RetrievalSettings
+from financial_rag.config import KeywordRanking, RetrievalSettings, Search
 from financial_rag.db.models import BM25_INDEX, Chunk, Document
 from financial_rag.ingestion.documents import PROCESSED
 from financial_rag.query.companies import company_keys, normalize
@@ -29,6 +39,8 @@ from financial_rag.tei import count_tokens, embed
 _WORD = re.compile(r"(?:[^\W_]|\.)+")
 # The line under a table chunk's heading line, such as "| --- | --- |".
 _SEPARATOR = re.compile(r"^\|(?: --- \|)+$", re.MULTILINE)
+# The text configuration of ts_rank_cd's search, as the BM25 index's text_config.
+_ENGLISH = cast("english", REGCONFIG)
 
 
 @dataclass(frozen=True)
@@ -63,25 +75,52 @@ async def search(
     """The best chunks for the question: one list per company, best first.
 
     The lists follow company_ids; without company ids, there is one list over
-    all companies. Each company gets its own search. Vector search gets the
-    question as it is. Keyword search gets it without the names of all given
-    companies: a chunk of one company that names another would rank higher too.
-    Each search passes `settings.candidates` chunks to rrf. The parts and rows
-    of a table take one place, at the best one's rank, and the best
-    `settings.results` become hits; a table's hit has the whole table if it
-    has at most `settings.table_tokens` tokens. `tei` has the embeddings
-    service's URL as its base URL.
+    all companies. Each company gets its own search. Only the searches in
+    `settings.searches` run. Those in `settings.names_removed_from` get the
+    question without the names of all given companies, as a chunk of one
+    company that names another would rank higher too; the others get it as it
+    is. Each search passes `settings.candidates` chunks to rrf, and the best
+    `settings.results` become hits. With `settings.whole_tables`, the parts and
+    rows of a table take one place, at the best one's rank, and a table's hit
+    has the whole table if it has at most `settings.table_tokens` tokens.
+    `tei` has the embeddings service's URL as its base URL.
     """
-    [vector] = await embed(tei, [question])
-    words = without_names(question, await company_keys(session, company_ids))
+    keys = await company_keys(session, company_ids)
+
+    def text_for(name: Search) -> str:
+        if name in settings.names_removed_from:
+            return without_names(question, keys)
+        return question
+
+    words = text_for("keyword") if "keyword" in settings.searches else None
+    vector = None
+    if "vector" in settings.searches:
+        [vector] = await embed(tei, [text_for("vector")])
     scopes: Sequence[int | None] = company_ids or [None]
     results = []
     for company_id in scopes:
-        keyword = await keyword_search(session, words, company_id, settings.candidates)
-        closest = await vector_search(session, vector, company_id, settings.candidates)
-        fused = rrf([keyword, closest], settings.rrf_k)
-        hits = _one_per_table(await _hits(session, fused))[: settings.results]
-        results.append(await _whole_tables(session, tei, hits, settings.table_tokens))
+        rankings = []
+        if words is not None:
+            rankings.append(
+                await keyword_search(
+                    session,
+                    words,
+                    company_id,
+                    settings.candidates,
+                    settings.keyword_ranking,
+                )
+            )
+        if vector is not None:
+            rankings.append(
+                await vector_search(session, vector, company_id, settings.candidates)
+            )
+        hits = await _hits(session, rrf(rankings, settings.rrf_k))
+        if settings.whole_tables:
+            hits = _one_per_table(hits)[: settings.results]
+            hits = await _whole_tables(session, tei, hits, settings.table_tokens)
+        else:
+            hits = hits[: settings.results]
+        results.append(hits)
     return results
 
 
@@ -261,14 +300,31 @@ def without_names(question: str, keys: Collection[str]) -> str:
 
 
 async def keyword_search(
+    session: AsyncSession,
+    words: str,
+    company_id: int | None,
+    limit: int,
+    ranking: KeywordRanking,
+) -> list[int]:
+    """Ids of the chunks that best match the words, best first, ranked by BM25
+    or ts_rank_cd.
+
+    A chunk needs at least one of the words, not all of them. Without
+    company_id, all companies' chunks take part.
+    """
+    if ranking == "ts_rank_cd":
+        return await _ts_rank_cd_search(session, words, company_id, limit)
+    return await _bm25_search(session, words, company_id, limit)
+
+
+async def _bm25_search(
     session: AsyncSession, words: str, company_id: int | None, limit: int
 ) -> list[int]:
-    """Ids of the chunks that best match the words with BM25, best first.
+    """BM25 from pg_textsearch, with word statistics over all searchable chunks.
 
-    A chunk needs at least one of the words, not all of them. pg_textsearch
-    also scores chunks without any of them (0) when Postgres filters by company
-    before it scores; those are left out, so the result doesn't depend on the
-    plan. Without company_id, all companies' chunks take part.
+    pg_textsearch also scores chunks without any of the words (0) when Postgres
+    filters by company before it scores; those are left out, so the result
+    doesn't depend on the plan.
     """
     # Negative: the better the match, the lower the score.
     score = (
@@ -287,6 +343,34 @@ async def keyword_search(
         select(ranked.c.id)
         .where(ranked.c.score < 0)
         .order_by(ranked.c.score, ranked.c.id)
+    )
+    return list(ids)
+
+
+async def _ts_rank_cd_search(
+    session: AsyncSession, words: str, company_id: int | None, limit: int
+) -> list[int]:
+    """Postgres's own ranking, ts_rank_cd: how many of the words a chunk has and
+    how close together they are, without statistics over other chunks.
+
+    The same English stemming and stop words as the BM25 index. There is no
+    index: each chunk the filter leaves is read, which is only fast inside one
+    company. Ties by chunk id.
+    """
+    # plainto_tsquery joins the words with &; any one of them is enough here,
+    # as with BM25. A word only keeps a "&" inside a URL, which then matches
+    # nothing.
+    query = cast(
+        func.replace(cast(func.plainto_tsquery(_ENGLISH, words), Text), "&", "|"),
+        TSQUERY,
+    )
+    document = func.to_tsvector(_ENGLISH, Chunk.text)
+    ids = await session.scalars(
+        select(Chunk.id)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(*_filter(company_id), document.bool_op("@@")(query))
+        .order_by(func.ts_rank_cd(document, query).desc(), Chunk.id)
+        .limit(limit)
     )
     return list(ids)
 

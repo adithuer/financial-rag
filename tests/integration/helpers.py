@@ -3,7 +3,9 @@
 import asyncio
 import contextlib
 import json
-from collections.abc import Awaitable, Callable
+import secrets
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +14,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
-from financial_rag.db.models import EMBEDDING_DIM, Document
+from financial_rag.db.models import EMBEDDING_DIM, Chunk, Company, Document
 from financial_rag.db.session import create_engine, create_sessionmaker
+from financial_rag.ingestion.documents import PROCESSED
 from financial_rag.ingestion.parsing.model import (
     Box,
     Cell,
@@ -25,6 +28,11 @@ from financial_rag.ingestion.queue import run_worker
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "pdfs"
 BOX = Box(left=0, top=0, right=1, bottom=1)
+
+# The question's vector, one close to it and one far from it. FakeTei gives
+# every question a vector in the direction of NEAR.
+NEAR = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
+FAR = [0.0, 1.0] + [0.0] * (EMBEDDING_DIM - 2)
 
 
 class FakeParser:
@@ -186,3 +194,56 @@ async def run_worker_until(
 
 async def all_processed(session: AsyncSession) -> bool:
     return set(await session.scalars(select(Document.status))) == {"processed"}
+
+
+async def add_company(session: AsyncSession, name: str) -> int:
+    company = Company(name=name)
+    session.add(company)
+    await session.flush()
+    return company.id
+
+
+async def add_document(
+    session: AsyncSession,
+    company_id: int,
+    texts: Sequence[str],
+    *,
+    status: str = PROCESSED,
+    vector: list[float] = FAR,
+    searchable: bool = True,
+) -> list[int]:
+    """A document with one chunk per text, all with `vector`; the chunks' ids."""
+    document_id = await new_document(session, company_id, status)
+    chunks = [
+        Chunk(
+            document_id=document_id,
+            company_id=company_id,
+            position=position,
+            kind="text" if searchable else "table",
+            page=1,
+            page_to=1,
+            table_index=None if searchable else 0,
+            searchable=searchable,
+            context="",
+            text=chunk_text,
+            embedding=vector if searchable else None,
+        )
+        for position, chunk_text in enumerate(texts)
+    ]
+    session.add_all(chunks)
+    await session.flush()
+    return [chunk.id for chunk in chunks]
+
+
+async def new_document(session: AsyncSession, company_id: int, status: str) -> int:
+    document = Document(
+        sha256=secrets.token_hex(32),
+        file_path=f"{secrets.token_hex(4)}.pdf",
+        file_size=1,
+        file_mtime=datetime(2026, 1, 1, tzinfo=UTC),
+        status=status,
+        company_id=company_id,
+    )
+    session.add(document)
+    await session.flush()
+    return document.id

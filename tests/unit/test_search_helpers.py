@@ -78,9 +78,10 @@ async def words(texts: Sequence[str]) -> list[int]:
     return [len(text.split()) for text in texts]
 
 
-def table_chunks(max_tokens: int, caption: bool) -> list[str]:
+def table_chunks(max_tokens: int, caption: bool, context: bool = False) -> list[str]:
     """The chunker's table chunks for a caption and a table with a heading row
-    and 10 rows."""
+    and 10 rows; with `context`, with all context lines and, with a caption, a
+    heading above it. Without one, the heading would be the table's caption."""
     rows = [["Segment", "2024"]] + [[f"Segment {i}", str(i * 10)] for i in range(10)]
     table = Table(
         num_rows=len(rows),
@@ -107,18 +108,32 @@ def table_chunks(max_tokens: int, caption: bool) -> list[str]:
         box=Box(left=0, top=0, right=1, bottom=1),
         furniture=False,
     )
-    document = ParsedDocument(pages=[], items=[block, table] if caption else [table])
-    settings = ChunkingSettings(text_tokens=512, max_tokens=max_tokens, tables="whole")
-    chunks = asyncio.run(chunk_document(document, settings, words))
+    items: list[TextBlock | Table] = [block, table] if caption else [table]
+    if context and caption:
+        items.insert(0, block.model_copy(update={"label": "section_header"}))
+    document = ParsedDocument(pages=[], items=items)
+    settings = ChunkingSettings(
+        text_tokens=512,
+        max_tokens=max_tokens,
+        tables="whole",
+        context=["company", "year", "heading"] if context else [],
+    )
+    chunks = asyncio.run(
+        chunk_document(document, settings, words, company="Visa Inc.", year=2008)
+    )
     return [chunk.text for chunk in chunks if chunk.kind == "table"]
 
 
+@pytest.mark.parametrize("context", [False, True])
 @pytest.mark.parametrize("caption", [True, False])
-def test_the_parts_of_a_table_make_the_table_chunked_whole(caption: bool) -> None:
+def test_the_parts_of_a_table_make_the_table_chunked_whole(
+    caption: bool, context: bool
+) -> None:
     # Caption 5 words, heading and the line under it 10, each row 6: four rows
-    # per part.
-    parts = table_chunks(max_tokens=(15 if caption else 10) + 4 * 6, caption=caption)
-    [whole] = table_chunks(max_tokens=1000, caption=caption)
+    # per part. Context lines don't count.
+    max_tokens = (15 if caption else 10) + 4 * 6
+    parts = table_chunks(max_tokens=max_tokens, caption=caption, context=context)
+    [whole] = table_chunks(max_tokens=1000, caption=caption, context=context)
 
     assert len(parts) == 3
     assert whole_table(parts) == whole

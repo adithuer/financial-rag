@@ -6,13 +6,14 @@ so each piece is counted once, and every chunk once more at the end.
 """
 
 import re
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel
 
-from financial_rag.config import ChunkingSettings
+from financial_rag.config import ChunkingSettings, ContextField
 from financial_rag.ingestion.parsing.model import Cell, ParsedDocument, Table, TextBlock
 
 # tei.count_tokens without its client: the tokens of each text, without the
@@ -29,6 +30,13 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # A table never has more heading rows.
 MAX_HEADER_ROWS = 5
 
+# The lines chunking.context can write above a chunk, in this order.
+_CONTEXT_LABELS: dict[ContextField, str] = {
+    "company": "Company",
+    "year": "Year",
+    "heading": "Section",
+}
+
 
 class Chunk(BaseModel):
     """A chunk as the chunker makes it; step 15 stores it with its document."""
@@ -39,6 +47,9 @@ class Chunk(BaseModel):
     page_to: int
     table_index: int | None
     searchable: bool
+    # The lines chunking.context asks for, also at the start of `text`; empty
+    # without them. chunk_document adds them last.
+    context: str = ""
     text: str
 
 
@@ -70,7 +81,11 @@ class _TableText:
 
 
 async def chunk_document(
-    document: ParsedDocument, settings: ChunkingSettings, count: CountTokens
+    document: ParsedDocument,
+    settings: ChunkingSettings,
+    count: CountTokens,
+    company: str | None = None,
+    year: int | None = None,
 ) -> list[Chunk]:
     """The document's text and tables as chunks, in reading order.
 
@@ -83,18 +98,72 @@ async def chunk_document(
     that doesn't fit with them raises ValueError. With `settings.tables` set to
     "rows", each data row also gets a chunk with the caption and the heading
     line, and only the rows are searchable.
+
+    Context: the lines `settings.context` asks for go above each chunk's text
+    after the limits are checked, so they don't move any chunk's boundaries.
+    The heading is the last one at or before the chunk's first block; all parts
+    and rows of a table get the table's.
     """
     body = _body(document)
     text = await _text_chunks(body, settings.text_tokens, count)
     tables = await _table_chunks(_tables(body), settings, count)
     # Sorted by their first item; the parts of one block or table keep their order.
-    ordered = [chunk for _, chunk in sorted(text + tables, key=lambda pair: pair[0])]
+    ordered = sorted(text + tables, key=lambda pair: pair[0])
     chunks = [
         chunk.model_copy(update={"position": position})
-        for position, chunk in enumerate(ordered)
+        for position, (_, chunk) in enumerate(ordered)
     ]
     await _check(chunks, settings, count)
-    return chunks
+    headings = _headings(body)
+    return [
+        _with_context(
+            chunk,
+            _context(settings.context, company, year, _heading_at(headings, order)),
+        )
+        for (order, _), chunk in zip(ordered, chunks, strict=True)
+    ]
+
+
+def _headings(body: list[TextBlock | Table]) -> list[tuple[int, str]]:
+    """Each heading's place in the body, with its text on one line."""
+    return [
+        (order, " ".join(item.text.split()))
+        for order, item in enumerate(body)
+        if isinstance(item, TextBlock) and item.label in HEADINGS
+    ]
+
+
+def _heading_at(headings: list[tuple[int, str]], order: int) -> str | None:
+    """The last heading at or before this place in the body."""
+    i = bisect_right(headings, order, key=lambda heading: heading[0])
+    return headings[i - 1][1] if i else None
+
+
+def _context(
+    fields: Sequence[ContextField],
+    company: str | None,
+    year: int | None,
+    heading: str | None,
+) -> str:
+    """One line per field asked for that has a value, as "Company: 3M Company"."""
+    values = {
+        "company": company,
+        "year": None if year is None else str(year),
+        "heading": heading,
+    }
+    return "\n".join(
+        f"{label}: {values[field]}"
+        for field, label in _CONTEXT_LABELS.items()
+        if field in fields and values[field]
+    )
+
+
+def _with_context(chunk: Chunk, context: str) -> Chunk:
+    if not context:
+        return chunk
+    return chunk.model_copy(
+        update={"context": context, "text": f"{context}\n\n{chunk.text}"}
+    )
 
 
 def tables_with_captions(
