@@ -71,11 +71,19 @@ RUNS = (
     Run("baseline", None, {}, "correct", None),
     Run("keyword-only", None, {"searches": ["keyword"]}, "correct", "baseline"),
     Run("vector-only", None, {"searches": ["vector"]}, "correct", "baseline"),
-    Run("keyword-with-names", None, {"names_removed_from": []}, "correct", "baseline"),
+    # The baseline removes the names from both searches; each run puts them back
+    # into one.
     Run(
-        "vector-without-names",
+        "keyword-with-names",
         None,
-        {"names_removed_from": ["keyword", "vector"]},
+        {"names_removed_from": ["vector"]},
+        "correct",
+        "baseline",
+    ),
+    Run(
+        "vector-with-names",
+        None,
+        {"names_removed_from": ["keyword"]},
         "correct",
         "baseline",
     ),

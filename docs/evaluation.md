@@ -219,8 +219,8 @@ done
 | --- | --- | --- | --- | --- |
 | `baseline` | the dataset's | – | correct company | – |
 | `keyword-only`, `vector-only` | the dataset's | `retrieval.searches` | correct | `baseline` |
-| `keyword-with-names` | the dataset's | `names_removed_from: []` | correct | `baseline` |
-| `vector-without-names` | the dataset's | `names_removed_from: [keyword, vector]` | correct | `baseline` |
+| `keyword-with-names` | the dataset's | `names_removed_from: [vector]` | correct | `baseline` |
+| `vector-with-names` | the dataset's | `names_removed_from: [keyword]` | correct | `baseline` |
 | `ts-rank-cd` | the dataset's | `keyword_ranking: ts_rank_cd` | correct | `baseline` |
 | `no-filter`, `found-company` | the dataset's | – | none; the company lookup's | `baseline` (reported only) |
 | `rows-return-table` | `-rows` | `chunking.tables: rows` | correct | `baseline` |

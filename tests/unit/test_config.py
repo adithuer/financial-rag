@@ -72,7 +72,7 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.retrieval.results == 10
     assert settings.retrieval.searches == ["keyword", "vector"]
     assert settings.retrieval.keyword_ranking == "bm25"
-    assert settings.retrieval.names_removed_from == ["keyword"]
+    assert settings.retrieval.names_removed_from == ["keyword", "vector"]
     assert settings.retrieval.whole_tables is True
     assert settings.retrieval.table_tokens == 3072
     assert settings.retrieval.reranker is False

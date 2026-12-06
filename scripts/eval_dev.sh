@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 # and company and year lines in the chunks.
 uv run python scripts/eval_retrieval.py --split dev \
   --run baseline --run keyword-only --run vector-only \
-  --run keyword-with-names --run vector-without-names --run ts-rank-cd \
+  --run keyword-with-names --run vector-with-names --run ts-rank-cd \
   --run no-filter --run found-company --run rows-return-table --run rows-only \
   --run company --run company-no-filter --run year --run year-no-filter
 # Section headings in the chunks, only in FinanceBench's long filings.

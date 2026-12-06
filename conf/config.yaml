@@ -77,8 +77,9 @@ retrieval:
   keyword_ranking: bm25
   # The searches that don't see the names of the question's companies. After
   # the filter, every chunk belongs to them, but chunks that repeat a name
-  # would still rank higher.
-  names_removed_from: [keyword]
+  # would still rank higher. Step 17 measured both: removing the names from the
+  # vector query too raised MRR@10 by 0.055 (FinQA) and 0.063 (TAT-DQA) on dev.
+  names_removed_from: [keyword, vector]
   # true: the parts and rows of a table take one place, at the best one's
   # rank, and come back as the whole table if it fits table_tokens. false:
   # each part or row is a result of its own ("rows only" with
