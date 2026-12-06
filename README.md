@@ -107,3 +107,16 @@ By default every service runs on CPU. On a machine with an NVIDIA GPU and the NV
 There is no automatic fallback: with `GPU=1` on a machine without a usable NVIDIA GPU, Docker refuses to start these services. Leave `GPU` unset there.
 
 `POSTGRES_USER` and `POSTGRES_DB` only take effect when the volume is created. To change them later, remove the volume with `docker compose down -v`, which deletes all data.
+
+### pgAdmin
+
+`compose.pgadmin.yaml` runs pgAdmin, a web interface for the database, separately from `compose.yaml`. Start it only when needed, after `make up`, because it joins the main stack's network:
+
+- `docker compose -f compose.pgadmin.yaml up -d --wait` – start it, then open `http://localhost:5050`
+- `docker compose -f compose.pgadmin.yaml down` – stop it; the main services keep running
+
+Everyone logs in with their own pgAdmin account. `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` in `.env` create the first one, the admin; the email is only a login name, but pgAdmin rejects reserved domains such as `.local`. The admin adds the other accounts under *User Management*.
+
+The server `financial-rag` is shared: every account sees it, but each has its own Postgres username and password for it. The admin's username is `POSTGRES_USER`; the others start with the placeholder `your-postgres-user` and set their own under *Properties → Connection*. pgAdmin asks for the password at the first connection; with "Save password" it keeps it for that account only.
+
+Accounts and settings live in the volume `pgadmin-data`, which `down` keeps. pgAdmin registers the server only when the volume is new, so after changing `POSTGRES_USER` or `POSTGRES_DB`, remove it with `docker compose -f compose.pgadmin.yaml down -v`, which also deletes all pgAdmin accounts.

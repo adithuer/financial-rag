@@ -1,0 +1,52 @@
+# pgAdmin, a web interface for the database. Not part of the stack in
+# compose.yaml: start it only when needed, after `make up`.
+#   docker compose -f compose.pgadmin.yaml up -d --wait   → http://localhost:5050
+#   docker compose -f compose.pgadmin.yaml down
+# Its own project, so `down` here never touches the main services.
+name: financial-rag-pgadmin
+
+services:
+  pgadmin:
+    image: dpage/pgadmin4:9.19.0
+    environment:
+      # Server mode: everyone logs in with their own pgAdmin account. These two
+      # create the first one, the admin, who adds the others.
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?set PGADMIN_DEFAULT_EMAIL in .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?set PGADMIN_DEFAULT_PASSWORD in .env}
+    configs:
+      - source: servers
+        target: /pgadmin4/servers.json
+    # Keeps the accounts, and each person's Postgres username and saved
+    # password, between runs.
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    ports:
+      - "127.0.0.1:5050:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/misc/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 2m
+      start_interval: 2s
+
+# Compose fills in the ${...} values from .env. pgAdmin reads this file only
+# when its volume is new. The server is shared: every account sees it, with
+# its own Postgres username (the admin's is POSTGRES_USER) and password.
+configs:
+  servers:
+    content: |
+      {"Servers": {"1": {"Name": "financial-rag", "Group": "Servers",
+        "Host": "postgres", "Port": 5432, "MaintenanceDB": "${POSTGRES_DB}",
+        "Username": "${POSTGRES_USER}", "Shared": true,
+        "SharedUsername": "your-postgres-user"}}}
+
+# The network of the main stack, created by `make up`.
+networks:
+  default:
+    name: financial-rag_default
+    external: true
+
+volumes:
+  pgadmin-data:
