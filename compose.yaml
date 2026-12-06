@@ -42,7 +42,9 @@ services:
 
   reranker:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
-    # TODO(step 18): evaluate a larger --max-batch-tokens once memory allows (default 16384 needs ~12 GB).
+    # Also TEI's input limit: question and chunk together, with the model's
+    # four special tokens, may have 2,048 tokens, as step 18 requires; longer
+    # pairs are rejected, not cut off. The default 16384 needs ~12 GB.
     command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-batch-tokens", "2048"]
     volumes:
       - reranker-models:/data

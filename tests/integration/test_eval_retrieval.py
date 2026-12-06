@@ -31,6 +31,7 @@ HYBRID = RetrievalSettings(
     whole_tables=True,
     table_tokens=3072,
     reranker=False,
+    rerank_candidates=20,
 )
 # Keyword search alone, so the ranks follow BM25 only.
 KEYWORD = HYBRID.model_copy(update={"searches": ["keyword"]})
@@ -71,9 +72,10 @@ def run(
     tei: FakeTei | None = None,
 ) -> list[QuestionResult]:
     async def work(session: AsyncSession) -> list[QuestionResult]:
+        # One fake stands in for both services.
         async with (tei or FakeTei()).client() as client:
             return await evaluate_run(
-                session, client, retrieval, company_filter, questions
+                session, client, client, retrieval, company_filter, questions
             )
 
     return in_transaction(settings, work)

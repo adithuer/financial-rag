@@ -605,15 +605,25 @@ async def _evaluate_retrieval(
                 base_url=settings.embeddings.url,
                 timeout=settings.embeddings.timeout_seconds,
             ) as tei,
+            httpx.AsyncClient(
+                base_url=settings.reranker.url,
+                timeout=settings.reranker.timeout_seconds,
+            ) as reranker,
         ):
             await check_index(session, settings.chunking)
             documents = await document_statuses(session)
             response = await tei.get("/info")
             response.raise_for_status()
+            reranker_info = None
+            if retrieval.reranker:
+                answer = await reranker.get("/info")
+                answer.raise_for_status()
+                reranker_info = answer.json()
             started = datetime.now(UTC)
             results = await evaluate_run(
                 session,
                 tei,
+                reranker,
                 retrieval,
                 run.company_filter,
                 questions,
@@ -640,6 +650,7 @@ async def _evaluate_retrieval(
         tei=response.json(),
         commit=commit,
         uncommitted_changes=uncommitted,
+        reranker=reranker_info,
     )
     return results, info
 

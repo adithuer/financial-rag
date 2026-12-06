@@ -1,4 +1,5 @@
-"""The client for Text Embeddings Inference (TEI), the embeddings service in compose.yaml."""
+"""The client for Text Embeddings Inference (TEI): the embeddings and reranker
+services in compose.yaml."""
 
 from collections.abc import Sequence
 
@@ -47,6 +48,32 @@ async def embed(client: httpx.AsyncClient, texts: Sequence[str]) -> list[list[fl
         _raise_for_status(response)
         vectors += response.json()
     return vectors
+
+
+async def rerank(
+    client: httpx.AsyncClient, question: str, texts: Sequence[str]
+) -> list[float]:
+    """Each text's score for the question, in the order of the texts: the
+    higher, the more relevant.
+
+    The reranker reads each question–text pair on its own and gives a score
+    from 0 to 1, so scores from different requests can be compared.
+    Truncation is off: a pair over TEI's input limit, 2,048 tokens with the
+    model's four special tokens (--max-batch-tokens in compose.yaml), makes
+    TEI reject the whole request. `client` has the reranker's URL as its base
+    URL.
+    """
+    scores: list[float] = []
+    for start in range(0, len(texts), MAX_BATCH):
+        batch = list(texts[start : start + MAX_BATCH])
+        response = await client.post(
+            "/rerank", json={"query": question, "texts": batch, "truncate": False}
+        )
+        _raise_for_status(response)
+        # TEI answers best first, each score with its text's place in the batch.
+        by_index = {item["index"]: item["score"] for item in response.json()}
+        scores += [by_index[i] for i in range(len(batch))]
+    return scores
 
 
 def _raise_for_status(response: httpx.Response) -> None:

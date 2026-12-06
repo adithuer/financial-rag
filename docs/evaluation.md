@@ -211,7 +211,7 @@ done
 
 ## Retrieval evaluation
 
-`financial-rag eval retrieval <dataset>` searches a split's questions once per **run**, each run with one setting changed from the run it is compared with, and writes a report on all datasets. Step 17 chooses the search settings with it; everything runs on a DGX Spark (below).
+`financial-rag eval retrieval <dataset>` searches a split's questions once per **run**, each run with one setting changed from the run it is compared with, and writes a report on all datasets. Step 17 chooses the search settings with it, and step 18 measures the reranker; everything runs on a DGX Spark (below).
 
 ### Runs
 
@@ -227,20 +227,26 @@ done
 | `rows-only` | `-rows` | `retrieval.whole_tables: false` | correct | `rows-return-table` |
 | `company`, `year`, `heading` | `-company`, `-year`, `-heading` | `chunking.context` | correct | `baseline` |
 | `company-no-filter`, `year-no-filter`, `heading-no-filter` | the same | `chunking.context` | none | `no-filter` |
+| `reranker` | the dataset's | `retrieval.reranker: true` | correct | `baseline` |
+| `reranker-no-filter` | the dataset's | `retrieval.reranker: true` | none | `no-filter` |
+| `reranker-50` | the dataset's | `rerank_candidates: 50` | correct | `reranker` |
 
-The runs are `RUNS` in `src/financial_rag/evaluation/retrieval.py`. `heading` runs only on FinanceBench, whose filings are long; FinQA's and TAT-DQA's PDFs have 1–3 pages. Each chunking variant has its own database, set by `conf/eval/<dataset>-<variant>.yaml` over the dataset's file, so 13 databases in all; they share the dataset's Docling output.
+The runs are `RUNS` in `src/financial_rag/evaluation/retrieval.py`. `heading` runs only on FinanceBench, whose filings are long; FinQA's and TAT-DQA's PDFs have 1–3 pages. Each chunking variant has its own database, set by `conf/eval/<dataset>-<variant>.yaml` over the dataset's file, so 13 databases in all; they share the dataset's Docling output. The reranker runs search the dataset's own database: the reranker reorders the first `rerank_candidates` results of the same search, so on and off use the same candidates.
 
 ### What is measured
 
 - **A hit counts when it comes from the question's PDF;** ranks are counted over hits, from 1. Recall@1, @3 and @5 and MRR@10 follow from the first such hit.
 - **Evidence in N tokens** (1,024, 2,048, 4,096): the hits that fit in N tokens together, from the first, hold the question's labelled evidence: all its FinQA rows, else all its FinanceBench evidence pages, else the correct PDF. Tokens are TEI's count, as for the chunk limits. This compares the table modes with the same amount of context.
 - **FinQA's rows** are found by their label and numbers. FinQA's `table`, which its labels use, writes every character from U+2000 up as its code point (— as `2014`, – as `2013`, ’ as `2019`, € as `20ac`) and some numbers twice (`-13 ( 13 )`); the match allows for both. Given every chunk of the right page, it finds 97.9% of the 1,071 labelled dev rows; in the misses checked, the parser is the cause, such as two numbers in one cell.
+- **Better and worse:** each comparison counts the questions whose first hit from the correct PDF ranks higher or lower than in the other run; a question without one ranks below every hit.
 - **Intervals** are 95% and come from a bootstrap that draws whole companies; a comparison pairs the questions both runs searched.
 - **Times** are of `search()` alone, on the machine that ran it, after one untimed search.
 
 ### The decision rule
 
 Set before the first run (`decisions.md`, 2026-12-05): MRR@10 decides, and for the table modes the evidence in 2,048 tokens. A run is kept over the run it is compared with if its interval is above zero on FinQA and TAT-DQA, not below zero on FinanceBench, and its p95 search time is at most 1 s. FinanceBench alone decides the heading runs. The filter runs are only reported.
+
+The reranker runs follow the same rule (`decisions.md`, 2026-12-06), but the reranker is never removed: `reranker` kept means it is on by default, `reranker-50` kept means 50 candidates by default.
 
 ### Running it on a DGX Spark
 
@@ -261,7 +267,7 @@ Then run everything in one go, in `tmux` or `screen` so a closed SSH session doe
 uv run python scripts/eval_retrieval.py            # --dry-run prints the commands
 ```
 
-1. **Checks:** torch and Docling use the GPU, TEI computes in float16, and TEI's GPU vectors match those of its CPU image (cosine ≥ 0.9999); TEI's README marks the GB10 image as experimental.
+1. **Checks:** torch and Docling use the GPU, both TEI services (embeddings and reranker) compute in float16, TEI's GPU vectors match those of its CPU image (cosine ≥ 0.9999), and the reranker's GPU scores those of its CPU image (within 0.01); TEI's README marks the GB10 image as experimental.
 2. **Benchmark data:** `benchmarks download` and `benchmarks metadata`.
 3. **Each database:** `db create`, `db upgrade`, `import --metadata`, then four `worker --until-done` at once (`--workers`); the documents are counted, and failed ones listed.
 4. **Each dataset:** `eval retrieval`, which writes `.data/eval/retrieval_dev.md`.
@@ -270,6 +276,7 @@ uv run python scripts/eval_retrieval.py            # --dry-run prints the comman
 - **Restartable:** every step does nothing when its work is done, so after an interruption, start the script again. Ctrl+C lets each worker finish its document. A worker that was killed leaves its job running; the next worker queues it again after 30 s without a heartbeat.
 - **Logs:** each command's output is in `.data/eval/retrieval-runs/<split>-<time>/logs/`, the document counts in `documents.json` next to it.
 - **Test, once, with the chosen settings:** `--split test --run baseline`.
+- **Only the reranker runs** (step 18), after step 17's: `--run reranker --run reranker-no-filter --run reranker-50`. Their partners, `baseline` and `no-filter`, must already be in `.data/eval/<dataset>/retrieval_dev/` (unpack step 17's archive there first); the database steps do nothing, as the databases exist. Run files written before step 18 are read as runs without the reranker. If step 17 changed `conf/config.yaml`, run `baseline` and `no-filter` again too, so both sides of each pair use the same settings.
 
 ### Smoke run on the laptop
 
@@ -294,7 +301,7 @@ uv run financial-rag eval retrieval finqa --run baseline --limit 20
 uv run financial-rag worker --until-done                     # returns when no job is left
 ```
 
-`eval retrieval` finds a variant's database by its file name and stops, naming the database and the `CONFIG_FILE` to process it with, if a database is missing, has no processed documents, or wasn't chunked as its file says. Each run writes `.data/eval/<dataset>/retrieval_<split>/<run>.jsonl` (one line per question, with every hit) and `<run>.json` (its settings, database, document counts, host, TEI model and number format, and git commit); the report is computed from these files and takes about a minute and a half for every dev run.
+`eval retrieval` finds a variant's database by its file name and stops, naming the database and the `CONFIG_FILE` to process it with, if a database is missing, has no processed documents, or wasn't chunked as its file says. Each run writes `.data/eval/<dataset>/retrieval_<split>/<run>.jsonl` (one line per question, with every hit) and `<run>.json` (its settings, database, document counts, host, TEI model and number format, the reranker's for runs with it on, and git commit); the report is computed from these files and takes about a minute and a half for every dev run.
 
 ## Jobs on a GPU cluster
 

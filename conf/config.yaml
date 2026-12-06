@@ -32,6 +32,14 @@ embeddings:
   # worker's requests wait in the same queue. A GPU is far faster.
   timeout_seconds: 300
 
+reranker:
+  # TEI with bge-reranker-v2-m3, as published by compose.yaml. In a
+  # container, the service's own address: http://reranker:80.
+  url: http://localhost:8082
+  # How long to wait for one request of up to 32 question–chunk pairs. The
+  # model is about as large as bge-m3, so on a CPU it takes about as long.
+  timeout_seconds: 300
+
 chunking:
   # Text chunks: paragraphs under one heading, up to this many tokens of the
   # embedding model's tokenizer, without its special tokens. A longer paragraph
@@ -81,9 +89,13 @@ retrieval:
   # it comes back alone. 3 x chunking.max_tokens: a table in up to three parts
   # always fits.
   table_tokens: 3072
-  # The reranker (step 18) reorders the merged results. Only false until
-  # step 18 adds it.
+  # true: the reranker reads the question, names included, with each of the
+  # first rerank_candidates results (a table's part or row that matched, not
+  # the whole table) and puts them in its order; then come the cut to results
+  # and the whole tables. false: the merged order. Both use the same
+  # candidates; step 18 measures the difference.
   reranker: false
+  rerank_candidates: 20
 
 # Folder with the original PDFs; the app only reads it. A relative path starts at
 # the working directory. In a container, the absolute path of the read-only mount.

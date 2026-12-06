@@ -17,12 +17,14 @@ VALID_YAML = (
     "llm:\n  model: qwen3:4b\n"
     "parsing:\n  ocr: false\n"
     "embeddings:\n  url: http://localhost:8081\n  timeout_seconds: 300\n"
+    "reranker:\n  url: http://localhost:8082\n  timeout_seconds: 300\n"
     "chunking:\n  text_tokens: 512\n  max_tokens: 1024\n  tables: whole\n"
     "  context: []\n"
     "retrieval:\n  candidates: 50\n  rrf_k: 60\n  results: 10\n"
     "  searches: [keyword, vector]\n  keyword_ranking: bm25\n"
     "  names_removed_from: [keyword]\n"
     "  whole_tables: true\n  table_tokens: 3072\n  reranker: false\n"
+    "  rerank_candidates: 20\n"
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"
@@ -59,6 +61,8 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.parsing.ocr is False
     assert settings.embeddings.url == "http://localhost:8081"
     assert settings.embeddings.timeout_seconds == 300
+    assert settings.reranker.url == "http://localhost:8082"
+    assert settings.reranker.timeout_seconds == 300
     assert settings.chunking.text_tokens == 512
     assert settings.chunking.max_tokens == 1024
     assert settings.chunking.tables == "whole"
@@ -72,6 +76,7 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.retrieval.whole_tables is True
     assert settings.retrieval.table_tokens == 3072
     assert settings.retrieval.reranker is False
+    assert settings.retrieval.rerank_candidates == 20
     assert settings.archive_root == Path(".data/archive")
     assert settings.docling_models == Path(".data/models/docling")
     assert settings.parsed_root == Path(".data/parsed")
@@ -133,10 +138,9 @@ def test_wrong_value_stops_at_startup(isolated: Path) -> None:
         Settings()
 
 
-def test_reranker_cant_be_switched_on_before_step_18(isolated: Path) -> None:
+def test_the_reranker_can_be_switched_on(isolated: Path) -> None:
     write_config(isolated, VALID_YAML.replace("reranker: false", "reranker: true"))
-    with pytest.raises(ValidationError, match="reranker"):
-        Settings()
+    assert Settings().retrieval.reranker is True
 
 
 @pytest.mark.parametrize(

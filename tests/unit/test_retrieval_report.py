@@ -1,5 +1,6 @@
 """The retrieval report's numbers and the decision rule, on hand-made results."""
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -66,8 +67,16 @@ def result(
     )
 
 
+RERANKER_INFO = {
+    "model_id": "BAAI/bge-reranker-v2-m3",
+    "version": "1.9.4",
+    "model_dtype": "float16",
+}
+
+
 def run_info(name: str) -> RunInfo:
     now = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
+    reranked = bool(BY_NAME[name].changes.get("reranker"))
     return RunInfo(
         run=name,
         compared_with=BY_NAME[name].compared_with,
@@ -87,7 +96,8 @@ def run_info(name: str) -> RunInfo:
             names_removed_from=["keyword"],
             whole_tables=True,
             table_tokens=3072,
-            reranker=False,
+            reranker=reranked,
+            rerank_candidates=20,
         ),
         questions=1,
         documents={"processed": 1},
@@ -97,6 +107,7 @@ def run_info(name: str) -> RunInfo:
         tei={"model_id": "BAAI/bge-m3", "version": "1.9.4", "model_dtype": "float16"},
         commit="0123456789abcdef",
         uncommitted_changes=False,
+        reranker=RERANKER_INFO if reranked else None,
     )
 
 
@@ -159,6 +170,20 @@ def test_compare_pairs_only_the_questions_both_runs_searched() -> None:
     assert compare(run, loaded("baseline", [result("q9", 1)])) is None
 
 
+def test_compare_counts_the_questions_made_better_and_worse() -> None:
+    mine = [1, 3, None, 2, None, 5]
+    its = [2, 1, 4, 2, None, None]
+    run = loaded("reranker", [result(f"q{i}", rank) for i, rank in enumerate(mine)])
+    other = loaded("baseline", [result(f"q{i}", rank) for i, rank in enumerate(its)])
+
+    comparison = compare(run, other)
+
+    # Better: q0 (1 < 2), q5 (found, not before). Worse: q1 (3 > 1), q2 (lost).
+    # Unchanged: q3, q4 (found by neither).
+    assert comparison is not None
+    assert (comparison.better, comparison.worse) == (2, 2)
+
+
 @pytest.mark.parametrize(
     ("ranks", "verdict"),
     [
@@ -207,6 +232,8 @@ def test_the_table_modes_are_decided_by_the_evidence_in_2048_tokens() -> None:
 def change(low: float, high: float, p95: float = 0.5) -> Comparison:
     return Comparison(
         questions=10,
+        better=0,
+        worse=0,
         changes={MRR: Interval(mean=(low + high) / 2, low=low, high=high)},
         deciding=MRR,
         p95=p95,
@@ -278,11 +305,33 @@ def test_runs_are_read_back_as_the_command_writes_them(tmp_path: Path) -> None:
     assert read_runs(tmp_path / "missing") == {}
 
 
+def test_run_files_from_before_step_18_are_read_without_the_reranker(
+    tmp_path: Path,
+) -> None:
+    """Step 17's run files have no rerank_candidates and no reranker info."""
+    info = json.loads(run_info("baseline").model_dump_json())
+    del info["retrieval"]["rerank_candidates"]
+    del info["reranker"]
+    (tmp_path / "baseline.json").write_text(json.dumps(info))
+    (tmp_path / "baseline.jsonl").write_text(result("q1", 1).model_dump_json() + "\n")
+
+    run = read_runs(tmp_path)["baseline"].info
+
+    assert (run.retrieval.reranker, run.retrieval.rerank_candidates) == (False, 0)
+    assert run.reranker is None
+
+
 def test_the_report_has_the_decisions_and_each_datasets_sections() -> None:
     results = [result("q1", 1, hits=(hit(),)), result("q2", 2, company="b")]
     runs = {
         name: loaded(name, results)
-        for name in ("baseline", "keyword-only", "rows-return-table", "rows-only")
+        for name in (
+            "baseline",
+            "keyword-only",
+            "rows-return-table",
+            "rows-only",
+            "reranker",
+        )
     }
 
     report = retrieval_report("dev", {"finqa": runs})
@@ -291,6 +340,12 @@ def test_the_report_has_the_decisions_and_each_datasets_sections() -> None:
     assert "| keyword-only | baseline | searches: ['keyword'] | MRR@10 |" in report
     assert "| incomplete: no tatdqa, financebench |" in report
     assert "## FinQA dev" in report
-    assert "Searched on spark with TEI BAAI/bge-m3 1.9.4 (float16)" in report
+    assert (
+        "Searched on spark with TEI BAAI/bge-m3 1.9.4 (float16), reranker "
+        "BAAI/bge-reranker-v2-m3 1.9.4 (float16), commit" in report
+    )
+    # Questions, better, worse.
+    assert "| reranker | baseline | 2 | 0 | 0 |" in report
+    assert "| reranker | baseline | reranker: True | MRR@10 |" in report
     assert "### Table modes at the same context" in report
     assert "| rows only | rows-only |" in report

@@ -9,6 +9,7 @@ A run searches every question once with one set of settings and keeps what
 each hit holds, so the report can compute every metric and token budget later.
 """
 
+import math
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -20,7 +21,7 @@ from statistics import mean
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,6 +82,16 @@ RUNS = (
     Run("ts-rank-cd", None, {"keyword_ranking": "ts_rank_cd"}, "correct", "baseline"),
     Run("no-filter", None, {}, "none", "baseline"),
     Run("found-company", None, {}, "found", "baseline"),
+    # The reranker (step 18): the same candidates, in its order.
+    Run("reranker", None, {"reranker": True}, "correct", "baseline"),
+    Run("reranker-no-filter", None, {"reranker": True}, "none", "no-filter"),
+    Run(
+        "reranker-50",
+        None,
+        {"reranker": True, "rerank_candidates": 50},
+        "correct",
+        "reranker",
+    ),
     # Search rows and return the table, then rows only: each one change.
     Run("rows-return-table", "rows", {}, "correct", "baseline"),
     Run("rows-only", "rows", {"whole_tables": False}, "correct", "rows-return-table"),
@@ -270,6 +281,7 @@ class QuestionResult(BaseModel):
 async def evaluate_run(
     session: AsyncSession,
     tei: httpx.AsyncClient,
+    reranker: httpx.AsyncClient,
     retrieval: RetrievalSettings,
     company_filter: CompanyFilter,
     questions: Sequence[Question],
@@ -278,7 +290,7 @@ async def evaluate_run(
     """Search every question with these settings, in order.
 
     Several companies, which only the lookup gives, are searched one by one and
-    their lists merged by score, best `retrieval.results` first. The first
+    their lists merged by score (RRF's, or the reranker's), best `retrieval.results` first. The first
     question is searched once more before, untimed, so its time doesn't include
     opening connections. Raises ValueError before the first search if a
     question's PDF isn't a document with a company in this database, such as
@@ -292,9 +304,13 @@ async def evaluate_run(
             session, company_filter, question.question, company_id
         )
         if n == 0:
-            await search(session, tei, retrieval, question.question, company_ids)
+            await search(
+                session, tei, reranker, retrieval, question.question, company_ids
+            )
         start = time.perf_counter()
-        lists = await search(session, tei, retrieval, question.question, company_ids)
+        lists = await search(
+            session, tei, reranker, retrieval, question.question, company_ids
+        )
         seconds = time.perf_counter() - start
         hits = sorted(
             (hit for hits in lists for hit in hits), key=lambda hit: -hit.score
@@ -383,6 +399,17 @@ class RunInfo(BaseModel):
     tei: dict[str, Any]
     commit: str | None
     uncommitted_changes: bool | None
+    # The reranker's /info, for runs with the reranker on.
+    reranker: dict[str, Any] | None = None
+
+    @field_validator("retrieval", mode="before")
+    @classmethod
+    def _before_step_18(cls, value: Any) -> Any:
+        """Run files written before step 18 have no rerank_candidates; they
+        searched without the reranker, so none were reranked: 0."""
+        if isinstance(value, dict) and "rerank_candidates" not in value:
+            return value | {"rerank_candidates": 0}
+        return value
 
 
 async def _companies(
@@ -563,6 +590,10 @@ class Comparison:
 
     # Searched by both; only these are paired.
     questions: int
+    # Of those, how many have their first hit from the correct PDF higher or
+    # lower than in the other run; none found counts below every rank.
+    better: int
+    worse: int
     # Each metric's change, run minus the other, with its paired interval.
     changes: dict[str, Interval]
     deciding: str
@@ -592,8 +623,11 @@ def compare(run: LoadedRun, other: LoadedRun) -> Comparison | None:
     if not pairs:
         return None
     companies = [result.company for result, _ in pairs]
+    ranks = [(_place(result.rank), _place(its.rank)) for result, its in pairs]
     return Comparison(
         questions=len(pairs),
+        better=sum(mine < its for mine, its in ranks),
+        worse=sum(mine > its for mine, its in ranks),
         changes={
             name: interval([metric(a) - metric(b) for a, b in pairs], companies)
             for name, metric in METRICS.items()
@@ -601,6 +635,11 @@ def compare(run: LoadedRun, other: LoadedRun) -> Comparison | None:
         deciding=evidence_name(DECIDING_BUDGET) if run.info.run in TABLE_RUNS else MRR,
         p95=percentile([result.seconds for result in run.results], 95),
     )
+
+
+def _place(rank: int | None) -> float:
+    """A rank to compare; none found comes after every rank."""
+    return math.inf if rank is None else rank
 
 
 def decision(run: Run, comparisons: Mapping[str, Comparison]) -> str:
@@ -660,7 +699,9 @@ def retrieval_report(split: str, runs: Mapping[str, Mapping[str, LoadedRun]]) ->
             f"modes {evidence_name(DECIDING_BUDGET).lower()}. A change is kept if "
             "its interval is above zero on FinQA and TAT-DQA and not below zero "
             "on FinanceBench (a run on FinanceBench alone: above zero there), and "
-            f"its p95 search time stays at or below {SPEED_LIMIT:g} s."
+            f"its p95 search time stays at or below {SPEED_LIMIT:g} s. For the "
+            "reranker runs, kept means on by default (reranker-50: 50 candidates "
+            "by default); the reranker itself always stays."
         ),
         "",
         "## Decisions",
@@ -741,14 +782,16 @@ def _dataset_section(
         "",
         (
             "Each change is the run minus the run it is compared with, in points "
-            f"(shares) or as is ({MRR})."
+            f"(shares) or as is ({MRR}). Better and worse: the questions whose "
+            "first hit from the correct PDF ranks higher or lower than in the "
+            "other run; none found ranks below every hit."
         ),
         "",
         (
-            f"| Run | Compared with | Questions | Recall@1 | Recall@5 | {MRR} | "
-            f"{evidence_name(DECIDING_BUDGET)} | p95 | Verdict |"
+            "| Run | Compared with | Questions | Better | Worse | Recall@1 | "
+            f"Recall@5 | {MRR} | {evidence_name(DECIDING_BUDGET)} | p95 | Verdict |"
         ),
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for each in ordered:
         if each.name not in comparisons:
@@ -756,6 +799,7 @@ def _dataset_section(
         comparison = comparisons[each.name]
         lines.append(
             f"| {each.name} | {each.compared_with} | {comparison.questions:,} | "
+            f"{comparison.better:,} | {comparison.worse:,} | "
             + " | ".join(
                 _change(name, comparison.changes[name])
                 for name in (
@@ -795,11 +839,8 @@ def _machine(infos: Sequence[RunInfo]) -> str:
     def distinct(values: Iterable[str]) -> str:
         return ", ".join(dict.fromkeys(values))
 
-    tei = distinct(
-        f"{info.tei.get('model_id', '?')} {info.tei.get('version', '?')} "
-        f"({info.tei.get('model_dtype', '?')})"
-        for info in infos
-    )
+    tei = distinct(_service(info.tei) for info in infos)
+    rerankers = distinct(_service(info.reranker) for info in infos if info.reranker)
     commits = distinct(
         (info.commit or "no git")[:12]
         + (" with uncommitted changes" if info.uncommitted_changes else "")
@@ -809,8 +850,17 @@ def _machine(infos: Sequence[RunInfo]) -> str:
     finished = max(info.finished for info in infos)
     return (
         f"Searched on {distinct(info.host for info in infos)} with TEI {tei}, "
-        f"commit {commits}, from {started:%Y-%m-%d %H:%M} to "
+        + (f"reranker {rerankers}, " if rerankers else "")
+        + f"commit {commits}, from {started:%Y-%m-%d %H:%M} to "
         f"{finished:%Y-%m-%d %H:%M} UTC."
+    )
+
+
+def _service(info: Mapping[str, Any]) -> str:
+    """A TEI service's model, version and number format, from its /info."""
+    return (
+        f"{info.get('model_id', '?')} {info.get('version', '?')} "
+        f"({info.get('model_dtype', '?')})"
     )
 
 

@@ -90,6 +90,8 @@ def report(sections: int) -> ParsedDocument:
 class FakeTei:
     """Stands in for the embeddings service: one token per word, and a vector whose
     first value is the text's number of words. Keeps the texts of each /embed request.
+    Stands in for the reranker too: a text's score is its number of words, and
+    `reranked` keeps the question and texts of each /rerank request.
 
     `fail_at` is the /embed request, from 1, that fails. `while_embedding` runs
     in a thread during the first /embed request, as another process would.
@@ -101,6 +103,7 @@ class FakeTei:
         while_embedding: Callable[[], object] | None = None,
     ) -> None:
         self.embedded: list[list[str]] = []
+        self.reranked: list[tuple[str, list[str]]] = []
         self.fail_at = fail_at
         self.while_embedding = while_embedding
 
@@ -110,7 +113,16 @@ class FakeTei:
         )
 
     async def _handle(self, request: httpx.Request) -> httpx.Response:
-        texts: list[str] = json.loads(request.content)["inputs"]
+        body = json.loads(request.content)
+        if request.url.path == "/rerank":
+            self.reranked.append((body["query"], body["texts"]))
+            scores = [
+                {"index": i, "score": float(len(text.split()))}
+                for i, text in enumerate(body["texts"])
+            ]
+            # Best first, as TEI answers.
+            return httpx.Response(200, json=sorted(scores, key=lambda s: -s["score"]))
+        texts: list[str] = body["inputs"]
         if request.url.path == "/tokenize":
             tokens = [[{"id": 0, "text": word} for word in t.split()] for t in texts]
             return httpx.Response(200, json=tokens)

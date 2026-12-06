@@ -54,6 +54,11 @@ class EmbeddingsSettings(BaseModel):
     timeout_seconds: float
 
 
+class RerankerSettings(BaseModel):
+    url: str
+    timeout_seconds: float
+
+
 def _each_once[T](items: list[T]) -> list[T]:
     if len(set(items)) < len(items):
         raise ValueError("a value is listed more than once")
@@ -89,8 +94,9 @@ class RetrievalSettings(BaseModel):
     # table_tokens. False: each part or row is a result of its own.
     whole_tables: bool
     table_tokens: int
-    # Only false until step 18 adds the reranker, so true stops at startup.
-    reranker: Literal[False]
+    # True: the reranker reorders the first rerank_candidates results.
+    reranker: bool
+    rerank_candidates: int
 
 
 class Settings(BaseSettings):
@@ -102,6 +108,7 @@ class Settings(BaseSettings):
     llm: LlmSettings
     parsing: ParsingSettings
     embeddings: EmbeddingsSettings
+    reranker: RerankerSettings
     chunking: ChunkingSettings
     retrieval: RetrievalSettings
     # Stored document paths are relative to it. Not checked here, so commands

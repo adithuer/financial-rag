@@ -45,7 +45,9 @@ RETRIEVAL = RetrievalSettings(
     whole_tables=True,
     table_tokens=3072,
     reranker=False,
+    rerank_candidates=20,
 )
+RERANKED = RETRIEVAL.model_copy(update={"reranker": True})
 # A table chunk as the chunker writes it: caption, heading line, the line under
 # it, then rows.
 TABLE_TOP = "Segments (in millions)\n\n| Segment | 2024 |\n| --- | --- |"
@@ -142,8 +144,11 @@ def run_search(
     retrieval: RetrievalSettings = RETRIEVAL,
 ) -> list[list[Hit]]:
     async def work(session: AsyncSession) -> list[list[Hit]]:
+        # One fake stands in for both services.
         async with (tei or FakeTei()).client() as client:
-            return await search(session, client, retrieval, question, company_ids)
+            return await search(
+                session, client, client, retrieval, question, company_ids
+            )
 
     return in_transaction(settings, work)
 
@@ -636,3 +641,101 @@ def test_a_table_takes_one_place_among_the_results(migrated: Settings) -> None:
     # One place per table before the cut to 10: otherwise the 10 best rows
     # would leave a single result.
     assert [hit.kind for hit in hits] == ["table", "text", "text", "text"]
+
+
+@pytest.mark.parametrize("reranker", [False, True])
+def test_the_setting_switches_between_the_merged_and_the_reranked_order(
+    migrated: Settings, reranker: bool
+) -> None:
+    company, chunks = in_transaction(migrated, add_three_chunks)
+    tei = FakeTei()
+    settings = RETRIEVAL.model_copy(update={"reranker": reranker})
+
+    [hits] = run_search(migrated, QUESTION, [company], tei, settings)
+
+    # The same three chunks: in RRF's order, or by FakeTei's score, their
+    # number of words ("board of directors", "revenue growth", "revenue").
+    order = (
+        ["vector_only", "both", "words"]
+        if reranker
+        else ["both", "words", "vector_only"]
+    )
+    assert [hit.chunk_id for hit in hits] == [chunks[name] for name in order]
+    if reranker:
+        assert [hit.score for hit in hits] == [3.0, 2.0, 1.0]
+        assert tei.reranked == [
+            (QUESTION, ["revenue growth", "revenue", "board of directors"])
+        ]
+    else:
+        assert tei.reranked == []
+
+
+def test_the_reranker_only_reads_the_first_candidates(migrated: Settings) -> None:
+    company, chunks = in_transaction(migrated, add_three_chunks)
+    tei = FakeTei()
+    two = RERANKED.model_copy(update={"rerank_candidates": 2})
+
+    [hits] = run_search(migrated, QUESTION, [company], tei, two)
+
+    # "board of directors" would score best, but is third in RRF's order.
+    assert tei.reranked == [(QUESTION, ["revenue growth", "revenue"])]
+    assert [hit.chunk_id for hit in hits] == [chunks["both"], chunks["words"]]
+
+
+def test_the_reranked_results_are_cut_to_the_configured_number(
+    migrated: Settings,
+) -> None:
+    async def add(session: AsyncSession) -> int:
+        company = await add_company(session, "A")
+        texts = [" ".join(["revenue"] * n) for n in range(1, 16)]
+        await add_document(session, company, texts)
+        return company
+
+    company = in_transaction(migrated, add)
+    tei = FakeTei()
+
+    [hits] = run_search(migrated, QUESTION, [company], tei, RERANKED)
+
+    [(_, texts)] = tei.reranked
+    assert len(texts) == 15
+    # The ten longest, which FakeTei scores best.
+    assert [hit.score for hit in hits] == [float(n) for n in range(15, 5, -1)]
+
+
+def test_the_reranker_reads_the_whole_question_for_each_company(
+    migrated: Settings,
+) -> None:
+    visa, amex, partnership, revenue, amex_revenue = in_transaction(
+        migrated, add_visa_and_amex
+    )
+    tei = FakeTei()
+
+    results = run_search(migrated, VISA_AND_AMEX, [visa, amex], tei, RERANKED)
+
+    # Names included, though keyword search doesn't see them; one request per
+    # company, each with that company's candidates only.
+    assert tei.reranked == [
+        (VISA_AND_AMEX, ["Visa revenue", "American Express partnership"]),
+        (VISA_AND_AMEX, ["revenue"]),
+    ]
+    assert ids(results) == [[partnership, revenue], [amex_revenue]]
+
+
+def test_the_reranker_reads_the_part_that_matched_and_the_table_comes_back_whole(
+    migrated: Settings,
+) -> None:
+    async def add(session: AsyncSession) -> tuple[int, int]:
+        company = await add_company(session, "A")
+        [_, second] = await add_table(session, company, [[CLOUD, SERVICES], [HARDWARE]])
+        return company, second
+
+    company, second = in_transaction(migrated, add)
+    tei = FakeTei()
+
+    [hits] = run_search(migrated, QUESTION, [company], tei, RERANKED)
+
+    assert tei.reranked == [(QUESTION, [table_text(HARDWARE)])]
+    [hit] = hits
+    assert hit.chunk_id == second
+    assert hit.text == table_text(CLOUD, SERVICES, HARDWARE)
+    assert hit.score == len(table_text(HARDWARE).split())

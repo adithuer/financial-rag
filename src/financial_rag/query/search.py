@@ -5,9 +5,10 @@ those of the given company: the filter is part of the query, so nothing of
 another company takes a place in the results. By default, keyword search (BM25)
 doesn't see the companies' names: after the filter, every chunk belongs to the
 company, and chunks that repeat its name would still rank higher. Reciprocal
-rank fusion (RRF) merges the two result lists. By default, a table takes one
-place, and comes back whole if it isn't too long. The settings can turn each
-search, the names and the whole tables on or off, so step 17 can measure them.
+rank fusion (RRF) merges the two result lists, and the reranker can reorder
+the best of them. By default, a table takes one place, and comes back whole if
+it isn't too long. The settings can turn each search, the names, the whole
+tables and the reranker on or off, so steps 17 and 18 can measure them.
 """
 
 import re
@@ -32,7 +33,7 @@ from financial_rag.config import KeywordRanking, RetrievalSettings, Search
 from financial_rag.db.models import BM25_INDEX, Chunk, Document
 from financial_rag.ingestion.documents import PROCESSED
 from financial_rag.query.companies import company_keys, normalize
-from financial_rag.tei import count_tokens, embed
+from financial_rag.tei import count_tokens, embed, rerank
 
 # A word as normalize reads it: dots belong to the word, so "S.A." is one word
 # and normalizes to "sa", as it does in the whole question.
@@ -60,7 +61,8 @@ class Hit:
     page: int
     page_to: int
     table_index: int | None
-    # From rrf: the higher, the better.
+    # From rrf, or with retrieval.reranker the reranker's score: the higher,
+    # the better.
     score: float
     text: str
 
@@ -68,6 +70,7 @@ class Hit:
 async def search(
     session: AsyncSession,
     tei: httpx.AsyncClient,
+    reranker: httpx.AsyncClient,
     settings: RetrievalSettings,
     question: str,
     company_ids: Sequence[int],
@@ -83,7 +86,11 @@ async def search(
     `settings.results` become hits. With `settings.whole_tables`, the parts and
     rows of a table take one place, at the best one's rank, and a table's hit
     has the whole table if it has at most `settings.table_tokens` tokens.
-    `tei` has the embeddings service's URL as its base URL.
+    With `settings.reranker`, the reranker puts the first
+    `settings.rerank_candidates` in its own order before the cut to
+    `settings.results`; it reads the whole question and each candidate's own
+    text, so a table's part or row, not the whole table. `tei` and `reranker`
+    have the two services' URLs as their base URLs.
     """
     keys = await company_keys(session, company_ids)
 
@@ -116,10 +123,13 @@ async def search(
             )
         hits = await _hits(session, rrf(rankings, settings.rrf_k))
         if settings.whole_tables:
-            hits = _one_per_table(hits)[: settings.results]
+            hits = _one_per_table(hits)
+        if settings.reranker:
+            candidates = hits[: settings.rerank_candidates]
+            hits = await _reranked(reranker, question, candidates)
+        hits = hits[: settings.results]
+        if settings.whole_tables:
             hits = await _whole_tables(session, tei, hits, settings.table_tokens)
-        else:
-            hits = hits[: settings.results]
         results.append(hits)
     return results
 
@@ -166,6 +176,17 @@ async def _hits(session: AsyncSession, fused: list[tuple[int, float]]) -> list[H
         )
         for chunk_id, score in fused
     ]
+
+
+async def _reranked(
+    reranker: httpx.AsyncClient, question: str, hits: list[Hit]
+) -> list[Hit]:
+    """The hits in the reranker's order, each with its score; ties by chunk id."""
+    scores = await rerank(reranker, question, [hit.text for hit in hits])
+    scored = [
+        replace(hit, score=score) for hit, score in zip(hits, scores, strict=True)
+    ]
+    return sorted(scored, key=lambda hit: (-hit.score, hit.chunk_id))
 
 
 def _one_per_table(hits: list[Hit]) -> list[Hit]:

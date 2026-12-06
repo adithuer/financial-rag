@@ -6,12 +6,13 @@ from typing import Any
 import httpx
 import pytest
 
-from financial_rag.tei import count_tokens, embed
+from financial_rag.tei import count_tokens, embed, rerank
 
 
 class FakeTei:
-    """Answers /tokenize with one token per word, and /embed with a vector that
-    holds the text's number of words; keeps every request body."""
+    """Answers /tokenize with one token per word, /embed with a vector that
+    holds the text's number of words, and /rerank, best first as TEI does, with
+    the text's number of words as its score; keeps every request body."""
 
     def __init__(self, status: int = 200) -> None:
         self.status = status
@@ -28,6 +29,12 @@ class FakeTei:
                 for text in body["inputs"]
             ]
             return httpx.Response(200, json=tokens)
+        if request.url.path == "/rerank":
+            scores = [
+                {"index": i, "score": float(len(text.split()))}
+                for i, text in enumerate(body["texts"])
+            ]
+            return httpx.Response(200, json=sorted(scores, key=lambda s: -s["score"]))
         assert request.url.path == "/embed"
         vectors = [[float(len(text.split())), 0.0] for text in body["inputs"]]
         return httpx.Response(200, json=vectors)
@@ -46,6 +53,10 @@ def call[T](
             return await function(client, texts)
 
     return asyncio.run(main())
+
+
+def scores(tei: FakeTei, texts: list[str]) -> list[float]:
+    return call(tei, lambda client, texts: rerank(client, "revenue", texts), texts)
 
 
 def count(tei: FakeTei, texts: list[str]) -> list[int]:
@@ -104,3 +115,35 @@ def test_embed_no_texts_send_no_request() -> None:
 def test_an_embed_error_raises_with_tei_s_message() -> None:
     with pytest.raises(httpx.HTTPStatusError, match="422 to /embed: .*fake error"):
         vectors(FakeTei(status=422), ["Total assets"])
+
+
+def test_rerank_scores_follow_the_texts_order_in_batches_of_at_most_32() -> None:
+    """TEI answers best first; the scores come back in the texts' order."""
+    tei = FakeTei()
+    texts = [" ".join(["word"] * n) for n in range(1, 71)]
+
+    assert scores(tei, texts) == [float(n) for n in range(1, 71)]
+    assert [len(body["texts"]) for body in tei.requests] == [32, 32, 6]
+
+
+def test_rerank_sends_the_question_with_every_batch() -> None:
+    tei = FakeTei()
+    scores(tei, ["word"] * 40)
+    assert [body["query"] for body in tei.requests] == ["revenue", "revenue"]
+
+
+def test_rerank_switches_truncation_off() -> None:
+    tei = FakeTei()
+    scores(tei, ["Total assets"])
+    assert tei.requests[0]["truncate"] is False
+
+
+def test_rerank_no_texts_send_no_request() -> None:
+    tei = FakeTei()
+    assert scores(tei, []) == []
+    assert tei.requests == []
+
+
+def test_a_rerank_error_raises_with_tei_s_message() -> None:
+    with pytest.raises(httpx.HTTPStatusError, match="422 to /rerank: .*fake error"):
+        scores(FakeTei(status=422), ["Total assets"])

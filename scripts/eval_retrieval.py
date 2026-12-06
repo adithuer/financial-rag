@@ -58,20 +58,23 @@ from financial_rag.evaluation.retrieval import (
 )
 from financial_rag.ingestion.documents import FAILED
 from financial_rag.ingestion.metadata import read_metadata, write_metadata
-from financial_rag.tei import embed
+from financial_rag.tei import embed, rerank
 
 CONFIG = Path("conf/config.yaml")
 # The financial-rag command of this environment.
 COMMAND = str(Path(sys.executable).with_name("financial-rag"))
 
-# The check that TEI on the GPU computes the same vectors as on the CPU: TEI's
-# README marks its image for the DGX Spark's GB10 (121-*) as experimental. On
-# the laptop's RTX A500, the two agreed to a cosine of at least 0.99999.
+# The check that TEI on the GPU computes the same vectors and reranker scores
+# as on the CPU: TEI's README marks its image for the DGX Spark's GB10 (121-*)
+# as experimental. On the laptop's RTX A500, the vectors agreed to a cosine of
+# at least 0.99999.
 TEI_IMAGE = "ghcr.io/huggingface/text-embeddings-inference"
 CPU_IMAGES = {"aarch64": "cpu-arm64", "arm64": "cpu-arm64", "x86_64": "cpu"}
 CPU_CHECK_NAME = "financial-rag-tei-cpu-check"
 CPU_CHECK_PORT = 8091
 MIN_COSINE = 0.9999
+# Reranker scores go from 0 to 1.
+MAX_SCORE_DIFFERENCE = 0.01
 CHECK_TEXTS = (
     "What was the change in net revenue from 2018 to 2019?",
     (
@@ -121,7 +124,10 @@ def main() -> None:
         if args.smoke:
             print("  skipped: a smoke run uses no GPU")
         elif args.dry_run:
-            print("  torch on CUDA, Docling on CUDA, TEI in float16 with CPU vectors")
+            print(
+                "  torch on CUDA, Docling on CUDA, both TEI services in float16 "
+                "with their CPU results"
+            )
         else:
             check_machine(base)
     with timed("Benchmark data"):
@@ -301,20 +307,12 @@ def check_machine(settings: Settings) -> None:
 
 
 async def check_tei(settings: Settings) -> None:
+    """Both TEI services, embeddings and reranker, on the GPU."""
     async with httpx.AsyncClient(
         base_url=settings.embeddings.url, timeout=settings.embeddings.timeout_seconds
     ) as gpu:
-        response = await gpu.get("/info")
-        response.raise_for_status()
-        info = response.json()
-        if info["model_dtype"] != "float16":
-            sys.exit(
-                f"TEI computes in {info['model_dtype']}, not float16: it doesn't "
-                "run on the GPU (is TEI_GPU=121 in .env, and was it started "
-                "with GPU=1 make up?)"
-            )
-        print(f"  TEI {info['version']} with {info['model_id']} in float16")
-        with tei_on_cpu(info) as cpu:
+        info = await on_the_gpu(gpu)
+        with tei_on_cpu("embeddings", info) as cpu:
             on_gpu = await embed(gpu, CHECK_TEXTS)
             on_cpu = await embed(cpu, CHECK_TEXTS)
     # TEI's vectors have length 1, so the dot product is the cosine.
@@ -325,14 +323,50 @@ async def check_tei(settings: Settings) -> None:
     print("  cosine of GPU and CPU vectors: " + ", ".join(f"{c:.6f}" for c in cosines))
     if min(cosines) < MIN_COSINE:
         sys.exit(f"TEI's GPU vectors differ from its CPU vectors (< {MIN_COSINE})")
+    async with httpx.AsyncClient(
+        base_url=settings.reranker.url, timeout=settings.reranker.timeout_seconds
+    ) as gpu:
+        info = await on_the_gpu(gpu)
+        with tei_on_cpu("reranker", info) as cpu:
+            # The question against every check text, itself included.
+            scores_gpu = await rerank(gpu, CHECK_TEXTS[0], CHECK_TEXTS)
+            scores_cpu = await rerank(cpu, CHECK_TEXTS[0], CHECK_TEXTS)
+    differences = [abs(a - b) for a, b in zip(scores_gpu, scores_cpu, strict=True)]
+    print(
+        "  reranker scores on GPU and CPU: "
+        + ", ".join(
+            f"{a:.4f}/{b:.4f}" for a, b in zip(scores_gpu, scores_cpu, strict=True)
+        )
+    )
+    if max(differences) > MAX_SCORE_DIFFERENCE:
+        sys.exit(
+            "The reranker's GPU scores differ from its CPU scores "
+            f"(> {MAX_SCORE_DIFFERENCE})"
+        )
+
+
+async def on_the_gpu(client: httpx.AsyncClient) -> dict[str, object]:
+    """The service's /info; stop the script unless it computes in float16."""
+    response = await client.get("/info")
+    response.raise_for_status()
+    info: dict[str, object] = response.json()
+    if info["model_dtype"] != "float16":
+        sys.exit(
+            f"TEI with {info['model_id']} computes in {info['model_dtype']}, not "
+            "float16: it doesn't run on the GPU (is TEI_GPU=121 in .env, and was "
+            "it started with GPU=1 make up?)"
+        )
+    print(f"  TEI {info['version']} with {info['model_id']} in float16")
+    return info
 
 
 @contextlib.contextmanager
-def tei_on_cpu(info: dict[str, object]) -> Iterator[httpx.AsyncClient]:
+def tei_on_cpu(service: str, info: dict[str, object]) -> Iterator[httpx.AsyncClient]:
     """TEI's CPU image of the same version, with the same model and model files
-    as the running embeddings service; removed afterwards."""
+    as the running compose service; removed afterwards."""
+    name = f"{CPU_CHECK_NAME}-{service}"
     container = subprocess.run(
-        ["docker", "compose", "ps", "--quiet", "embeddings"],
+        ["docker", "compose", "ps", "--quiet", service],
         capture_output=True,
         text=True,
         check=True,
@@ -352,7 +386,7 @@ def tei_on_cpu(info: dict[str, object]) -> Iterator[httpx.AsyncClient]:
     image = f"{TEI_IMAGE}:{CPU_IMAGES[platform.machine()]}-{info['version']}"
     subprocess.run(
         [
-            *("docker", "run", "--detach", "--rm", "--name", CPU_CHECK_NAME),
+            *("docker", "run", "--detach", "--rm", "--name", name),
             *("--publish", f"127.0.0.1:{CPU_CHECK_PORT}:80"),
             *("--volume", f"{volume}:/data", image),
             *("--model-id", str(info["model_id"])),
@@ -366,9 +400,7 @@ def tei_on_cpu(info: dict[str, object]) -> Iterator[httpx.AsyncClient]:
         wait_until_healthy(url)
         yield httpx.AsyncClient(base_url=url, timeout=600)
     finally:
-        subprocess.run(
-            ["docker", "stop", CPU_CHECK_NAME], check=False, capture_output=True
-        )
+        subprocess.run(["docker", "stop", name], check=False, capture_output=True)
 
 
 def wait_until_healthy(url: str, minutes: float = 15) -> None:
