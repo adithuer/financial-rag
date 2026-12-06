@@ -275,8 +275,22 @@ uv run python scripts/eval_retrieval.py            # --dry-run prints the comman
 
 - **Restartable:** every step does nothing when its work is done, so after an interruption, start the script again. Ctrl+C lets each worker finish its document. A worker that was killed leaves its job running; the next worker queues it again after 30 s without a heartbeat.
 - **Logs:** each command's output is in `.data/eval/retrieval-runs/<split>-<time>/logs/`, the document counts in `documents.json` next to it.
-- **Test, once, with the chosen settings:** `--split test --run baseline`.
+- **Test, once, with the chosen settings:** `--split test --run baseline`, or `scripts/eval_test.sh` (below).
 - **Only the reranker runs** (step 18), after step 17's: `--run reranker --run reranker-no-filter --run reranker-50`. Their partners, `baseline` and `no-filter`, must already be in `.data/eval/<dataset>/retrieval_dev/` (unpack step 17's archive there first); the database steps do nothing, as the databases exist. Run files written before step 18 are read as runs without the reranker. If step 17 changed `conf/config.yaml`, run `baseline` and `no-filter` again too, so both sides of each pair use the same settings.
+
+### Every step's runs in one script
+
+`scripts/eval_dev.sh` and `scripts/eval_test.sh` hold the runs of every evaluation step, on dev and on test, one step after the other; the first command that fails stops the rest. Each command is `scripts/eval_retrieval.py` with the step's runs, so databases that don't exist yet are built first. Start them in `tmux`:
+
+```bash
+tmux new -s eval-dev 'bash scripts/eval_dev.sh; exec bash'
+tmux new -s eval-test 'bash scripts/eval_test.sh; exec bash'   # once, after dev
+```
+
+- **`eval_dev.sh`:** step 17's runs, then step 18's. `eval retrieval` refuses a run a dataset doesn't have, so step 17's two heading runs have their own command with `--datasets financebench`. Running the script again repeats every run; for one step only, run its lines alone.
+- **`eval_test.sh`:** step 17's `baseline` with the settings chosen on dev, then step 18's `reranker`, compared with it. Keep `retrieval.reranker: false` while it runs; otherwise `baseline` already uses the reranker, and the two runs are the same.
+- **Watching:** `exec bash` keeps the window open at the end; Ctrl+B D leaves it running, and `tmux attach -t eval-dev` returns to it.
+- **A new step** adds its commands at the end of both scripts, under a comment saying what they test.
 
 ### Smoke run on the laptop
 
