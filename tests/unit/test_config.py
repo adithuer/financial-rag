@@ -14,7 +14,8 @@ REPO_EVAL = REPO_CONFIG.parent / "eval"
 VALID_YAML = (
     "logging:\n  level: info\n  format: json\n"
     "database:\n  host: localhost\n  port: 5432\n"
-    "llm:\n  model: qwen3:4b\n"
+    "llm:\n  url: http://localhost:11434/v1\n  model: qwen3:4b\n  temperature: 0\n"
+    "  context_tokens: 8192\n  timeout_seconds: 600\n"
     "parsing:\n  ocr: false\n"
     "embeddings:\n  url: http://localhost:8081\n  timeout_seconds: 300\n"
     "reranker:\n  url: http://localhost:8082\n  timeout_seconds: 300\n"
@@ -57,7 +58,11 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.logging.format == "json"
     assert settings.database.host == "localhost"
     assert settings.database.port == 5432
-    assert settings.llm.model == "qwen3:4b"
+    assert settings.llm.url == "http://localhost:11434/v1"
+    assert settings.llm.model == "qwen3:4b-instruct-2507-q4_K_M"
+    assert settings.llm.temperature == 0
+    assert settings.llm.context_tokens == 8192
+    assert settings.llm.timeout_seconds == 600
     assert settings.parsing.ocr is False
     assert settings.embeddings.url == "http://localhost:8081"
     assert settings.embeddings.timeout_seconds == 300
@@ -251,7 +256,7 @@ def test_repository_eval_config_files(
     assert settings.parsed_root == Path(f".data/eval/{dataset}/parsed")
     # Everything else comes from config.yaml.
     assert settings.database.host == "localhost"
-    assert settings.llm.model == "qwen3:4b"
+    assert settings.llm.model == "qwen3:4b-instruct-2507-q4_K_M"
 
 
 def test_repository_ocr_config_file(monkeypatch: pytest.MonkeyPatch) -> None:

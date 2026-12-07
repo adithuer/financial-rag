@@ -42,7 +42,11 @@ class DatabaseSettings(BaseModel):
 
 
 class LlmSettings(BaseModel):
+    url: str
     model: str
+    temperature: float
+    context_tokens: int
+    timeout_seconds: float
 
 
 class ParsingSettings(BaseModel):

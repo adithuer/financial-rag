@@ -60,6 +60,10 @@ services:
 
   ollama:
     image: ollama/ollama:0.40.13
+    environment:
+      # llm.context_tokens in conf/config.yaml. Without it, Ollama uses 4,096.
+      # Longer input is rejected or, for some models, silently cut.
+      OLLAMA_CONTEXT_LENGTH: 8192
     volumes:
       - ollama-models:/root/.ollama
     ports:

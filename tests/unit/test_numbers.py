@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from financial_rag.numbers import Number, parse_number
+from financial_rag.numbers import Number, numbers_in, parse_number, printed_numbers
 
 
 def number(value: str) -> Number:
@@ -129,3 +129,40 @@ def test_the_value_is_exact() -> None:
 
     assert parsed is not None
     assert parsed.value + parsed.value + parsed.value == Decimal("0.3")
+
+
+def values(*texts: str) -> set[Decimal]:
+    return {Decimal(text) for text in texts}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # The formats parse_number reads, inside a sentence.
+        ("Revenue was 5,829 in 2019.", values("5829", "2019")),
+        ("Sales of $5,829.50, up from $ 5,735.", values("5829.50", "5735")),
+        ("a margin of 12.3% and .5 points", values("12.3", "0.5")),
+        # Absolute values: a loss in brackets, a minus sign.
+        ("a loss of (1,234) and -7 and −8", values("1234", "7", "8")),
+        # A Markdown table row.
+        ("| Net income | 1,045 | (12) | 3.5% |", values("1045", "12", "3.5")),
+        # Attached to a letter, a digit or a point: not a number of its own.
+        ("Q4 FY2019 bge-m3 v1.2.3", set()),
+        # A hyphen separates it.
+        ("the 10-K", values("10")),
+        # Wrongly grouped: no number, not a part of one.
+        ("58,29 and 5,829x", set()),
+        # Separate numbers in a list.
+        ("2017, 2018 and 2019", values("2017", "2018", "2019")),
+        ("no numbers here", set()),
+    ],
+)
+def test_numbers_in(text: str, expected: set[Decimal]) -> None:
+    assert numbers_in(text) == expected
+
+
+def test_printed_numbers_keep_their_order_and_decimals() -> None:
+    numbers = printed_numbers("1.60, then 1.6 and (1.6)")
+
+    assert [str(n) for n in numbers] == ["1.60", "1.6", "1.6"]
+    assert numbers_in("1.60, then 1.6 and (1.6)") == {Decimal("1.6")}

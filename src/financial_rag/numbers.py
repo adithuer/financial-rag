@@ -18,18 +18,22 @@ _LEADER_END = re.compile(r"(?:\s*\.(?:\s*\.)+|\s+\.)$")
 # before it must hold a digit, so (1) alone stays a number: -1.
 _FOOTNOTE = re.compile(r"(?P<number>.*[0-9].*?)\s*(?:\([0-9]{1,2}\)|\([A-Za-z]\)|\*+)")
 
-_DIGITS = r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+"
+DIGITS = r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+"
+# A number inside running text: not attached to a letter, a digit or a
+# decimal point (Q4, FY2019, bge-m3), and not part of a wrongly grouped one
+# (58,29). A comma or point that ends a sentence may follow it.
+_IN_TEXT = re.compile(rf"(?<![\w.])(?<![0-9],)(?:{DIGITS})(?![\w]|[.,][0-9])")
 _NUMBER = re.compile(
     rf"""
     (?:\$\s*)?                        # $ first: $ 5,735, $(1,234), $-1,234
     (?:
         \(\s*(?:\$\s*)?               # (1,234) is negative; ($1,234), ( 26)
-        (?P<in_parentheses>{_DIGITS})
+        (?P<in_parentheses>{DIGITS})
         (?:\s*%)?\s*\)                # (5%), (156,188 )
     |
         (?P<sign>[-+−])?         # -1,234, −1,234 (U+2212) or +9.9%
         (?:\$\s*)?                    # -$1,234
-        (?P<plain>{_DIGITS})
+        (?P<plain>{DIGITS})
     )
     (?:\s*%)?                         # 12.3%, (5)%
     (?:\s*\$)?                        # 1,234 $
@@ -66,3 +70,20 @@ def parse_number(text: str) -> Number | None:
     if match["in_parentheses"] or match["sign"] in ("-", "−"):
         value = -value
     return Number(value=value, percent="%" in text)
+
+
+def printed_numbers(text: str) -> list[Decimal]:
+    """The absolute value of every number printed in a text, in order.
+
+    Without signs: a loss printed as (1,234) and a formula's -1234 or 1234 are
+    the same number. A percent sign is ignored, so 12.3% gives 12.3. Each keeps
+    its decimals as printed: 1.60 stays 1.60.
+    """
+    return [
+        abs(Decimal(match[0].replace(",", ""))) for match in _IN_TEXT.finditer(text)
+    ]
+
+
+def numbers_in(text: str) -> set[Decimal]:
+    """The numbers printed_numbers finds, each once."""
+    return set(printed_numbers(text))

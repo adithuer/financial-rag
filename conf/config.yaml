@@ -14,8 +14,24 @@ database:
   port: 5432
 
 llm:
+  # The server's OpenAI-compatible API: Ollama, as published by compose.yaml.
+  # vLLM: http://<host>:8000/v1, with model set to its Hugging Face name.
+  url: http://localhost:11434/v1
   # Ollama model tag; `make models` pulls it. Must support tool calling.
-  model: qwen3:4b
+  # Without thinking: plain qwen3:4b is Qwen3-4B-Thinking-2507, which always
+  # thinks. vLLM: Qwen/Qwen3-4B-Instruct-2507.
+  model: qwen3:4b-instruct-2507-q4_K_M
+  temperature: 0
+  # Tokens the server holds per request, prompt and answer together. The
+  # server sets it, not the request: OLLAMA_CONTEXT_LENGTH in compose.yaml,
+  # --max-model-len for vLLM. Ollama rejects longer input or, for some models
+  # (qwen3:4b), silently cuts it. 8,192 holds five chunks of
+  # chunking.max_tokens with the rules and the answer; on the development
+  # laptop's CPU, Ollama reads about 44 tokens per second.
+  context_tokens: 8192
+  # How long to wait for one answer: a full prompt takes about 3 minutes to
+  # read on the development laptop's CPU.
+  timeout_seconds: 600
 
 parsing:
   # Off: all text, numbers included, comes from the PDF's text layer. On: Docling

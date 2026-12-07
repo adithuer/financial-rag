@@ -14,7 +14,13 @@ def make_settings(password: str) -> Settings:
     return Settings.model_construct(
         logging=LoggingSettings(level="info", format="json"),
         database=DatabaseSettings(host="db.internal", port=6543),
-        llm=LlmSettings(model="qwen3:4b"),
+        llm=LlmSettings(
+            url="http://localhost:11434/v1",
+            model="qwen3:4b",
+            temperature=0,
+            context_tokens=8192,
+            timeout_seconds=600,
+        ),
         postgres_user="app",
         postgres_password=SecretStr(password),
         postgres_db="facts",
