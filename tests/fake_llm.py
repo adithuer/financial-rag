@@ -40,7 +40,13 @@ def reply(
     formula: str | None = None,
     unit: str = "USD millions",
     found: bool = True,
+    number: str | None = None,
 ) -> str:
     return LlmAnswer(
-        found=found, answer=answer, sources=sources, unit=unit, formula=formula
+        found=found,
+        answer=answer,
+        sources=sources,
+        unit=unit,
+        formula=formula,
+        number=number,
     ).model_dump_json()

@@ -13,7 +13,6 @@ from financial_rag.db.models import Chunk, CompanyAlias, Document
 from financial_rag.db.session import create_engine, create_sessionmaker
 from financial_rag.query.prompts import Source, messages, source_block
 from financial_rag.query.rag import (
-    ANSWER_TOKENS,
     TOKEN_FACTOR,
     RagAnswer,
     answer_question,
@@ -116,7 +115,7 @@ def test_only_the_sources_that_fit_the_context_are_sent(reports: Settings) -> No
         for t in ACME
     ]
     room = fixed + sum(blocks) - 1
-    context = ANSWER_TOKENS + math.ceil(room * TOKEN_FACTOR)
+    context = reports.llm.answer_tokens + math.ceil(room * TOKEN_FACTOR)
     llm = reports.llm.model_copy(update={"context_tokens": context})
     settings = reports.model_copy(update={"llm": llm})
     model = FakeModel(replies=[reply("Revenue was 5,829.", [1])])

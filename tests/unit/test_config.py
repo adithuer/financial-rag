@@ -15,7 +15,7 @@ VALID_YAML = (
     "logging:\n  level: info\n  format: json\n"
     "database:\n  host: localhost\n  port: 5432\n"
     "llm:\n  url: http://localhost:11434/v1\n  model: qwen3:4b\n  temperature: 0\n"
-    "  context_tokens: 8192\n  timeout_seconds: 600\n"
+    "  context_tokens: 8192\n  answer_tokens: 512\n  timeout_seconds: 600\n"
     "parsing:\n  ocr: false\n"
     "embeddings:\n  url: http://localhost:8081\n  timeout_seconds: 300\n"
     "reranker:\n  url: http://localhost:8082\n  timeout_seconds: 300\n"
@@ -62,6 +62,7 @@ def test_repository_config_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.llm.model == "qwen3:4b-instruct-2507-q4_K_M"
     assert settings.llm.temperature == 0
     assert settings.llm.context_tokens == 8192
+    assert settings.llm.answer_tokens == 512
     assert settings.llm.timeout_seconds == 600
     assert settings.parsing.ocr is False
     assert settings.embeddings.url == "http://localhost:8081"
@@ -271,6 +272,39 @@ def test_repository_ocr_config_file(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.postgres_db == "test-db"
 
 
+# Each model of step 20 besides config.yaml's, as conf/eval/llm-<name>.yaml:
+# the LLM settings it changes.
+MODELS: dict[str, dict[str, Any]] = {
+    "thinking": {
+        "model": "qwen3:4b-thinking-2507-q4_K_M",
+        "temperature": 0.6,
+        "context_tokens": 20480,
+        "answer_tokens": 12800,
+    },
+    "larger": {"model": "qwen3:30b-a3b-instruct-2507-q4_K_M"},
+}
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_repository_model_config_files(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = [str(REPO_CONFIG), str(REPO_EVAL / "finqa.yaml")]
+    monkeypatch.setenv("CONFIG_FILE", config_files(*files))
+    base = Settings()
+    model_file = str(REPO_EVAL / f"llm-{name}.yaml")
+    monkeypatch.setenv("CONFIG_FILE", config_files(*files, model_file))
+    settings = Settings()
+
+    assert settings.llm == base.llm.model_copy(update=MODELS[name])
+    # The sources keep the same room.
+    assert (
+        settings.llm.context_tokens - settings.llm.answer_tokens
+        == base.llm.context_tokens - base.llm.answer_tokens
+    )
+    assert settings.model_dump(exclude={"llm"}) == base.model_dump(exclude={"llm"})
+
+
 # Each chunking variant of step 17, as conf/eval/<dataset>-<variant>.yaml: the
 # one setting it changes.
 VARIANTS: dict[str, dict[str, Any]] = {
@@ -325,6 +359,7 @@ def test_every_eval_config_file_is_tested() -> None:
             "finqa",
             "ocr",
             "tatdqa",
+            *(f"llm-{name}" for name in MODELS),
             *(f"{dataset}-{variant}" for dataset, variant in VARIANT_FILES),
         ]
     )

@@ -10,7 +10,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 import typer
@@ -32,6 +32,25 @@ from financial_rag.db.session import (
     create_engine,
     create_sessionmaker,
 )
+from financial_rag.evaluation.answers import (
+    ANSWER_DATASETS,
+    ANSWER_RUNS,
+    SEARCH_WAYS,
+    AnswerResult,
+    AnswerRun,
+    AnswerRunInfo,
+    append_result,
+    evaluate_answers,
+    expected_number,
+    model_folder,
+    start_files,
+    write_info,
+)
+from financial_rag.evaluation.answers_report import (
+    answers_report,
+    load_expected_checks,
+    read_answer_runs,
+)
 from financial_rag.evaluation.benchmark_report import benchmark_report, summary
 from financial_rag.evaluation.benchmarks import (
     FINANCEBENCH_SPLITS,
@@ -46,6 +65,7 @@ from financial_rag.evaluation.benchmarks import (
     load_finqa_pages,
     load_page_breaks,
     load_parsebench2_pages,
+    load_t2_contexts,
     load_t2_questions,
     read_hashes,
 )
@@ -95,6 +115,7 @@ from financial_rag.ingestion.reference import (
 from financial_rag.ingestion.reprocess import ReprocessResult, queue_older
 from financial_rag.ingestion.tasks import PARSER_VERSION
 from financial_rag.logging_setup import setup_logging
+from financial_rag.query.llm import chat_model
 
 app = typer.Typer(no_args_is_help=True)
 config_app = typer.Typer(no_args_is_help=True, help="Inspect the configuration.")
@@ -747,6 +768,236 @@ def eval_retrieval(
         encoding="utf-8",
     )
     typer.echo(f"Report: {report}")
+
+
+@eval_app.command("answers")
+def eval_answers(
+    ctx: typer.Context,
+    dataset: Annotated[
+        Literal["finqa", "tatdqa"],
+        typer.Argument(help="Whose questions; run with its conf/eval config file."),
+    ],
+    split: Annotated[
+        Literal["dev", "test"],
+        typer.Option(help="Test only once, with the chosen settings."),
+    ] = "dev",
+    limit: Annotated[
+        int | None, typer.Option(help="Only the first questions, for a smoke test.")
+    ] = None,
+    run: Annotated[
+        list[str] | None,
+        typer.Option(help="Only this run; repeat it for several. All without it."),
+    ] = None,
+    question: Annotated[
+        list[str] | None,
+        typer.Option(help="Only this question, by id; repeat it for several."),
+    ] = None,
+    resume: Annotated[
+        bool,
+        typer.Option(help="Go on after the questions a stopped run has answered."),
+    ] = False,
+) -> None:
+    """Answer a split's numeric questions with each of step 20's runs and the
+    configured LLM; writes eval_root/<dataset>/answers_<split>/<model>/<run>.jsonl
+    and .json, then the report of all models' runs, eval_root/answers_<split>.md."""
+    settings: Settings = ctx.obj
+    available = {each.name: each for each in ANSWER_RUNS}
+    unknown = sorted(set(run or ()) - set(available))
+    if unknown:
+        typer.echo(
+            f"No such run: {', '.join(unknown)}. Runs: {', '.join(available)}",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    runs = [each for name, each in available.items() if not run or name in run]
+    questions = _questions(settings, dataset, split)
+    if question:
+        missing = sorted(set(question) - {each.id for each in questions})
+        if missing:
+            typer.echo(
+                f"No such question in {dataset} {split}: {', '.join(missing)}",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        questions = [each for each in questions if each.id in question]
+    # Rule 8: yes/no questions and dates are left out.
+    left_out = [each.id for each in questions if expected_number(each.answer) is None]
+    questions = [each for each in questions if each.id not in set(left_out)][:limit]
+    contexts = load_t2_contexts(settings.benchmarks_root, dataset, split)
+    folder = (
+        settings.eval_root
+        / dataset
+        / f"answers_{split}"
+        / model_folder(settings.llm.model)
+    )
+    for each in runs:
+        retrieval = RetrievalSettings.model_validate(
+            settings.retrieval.model_dump() | dict(each.changes)
+        )
+        run_settings = settings.model_copy(update={"retrieval": retrieval})
+        try:
+            asyncio.run(
+                _evaluate_answers(
+                    run_settings,
+                    each,
+                    dataset,
+                    split,
+                    questions,
+                    left_out,
+                    contexts,
+                    folder,
+                    resume,
+                )
+            )
+        except (ValueError, OperationalError) as error:
+            # OperationalError: also a database that doesn't exist yet.
+            reason = error.orig if isinstance(error, OperationalError) else error
+            typer.echo(
+                f"Run {each.name}, database {settings.postgres_db}: {reason}",
+                err=True,
+            )
+            raise typer.Exit(code=1) from None
+        except httpx.HTTPError as error:
+            typer.echo(f"Run {each.name}, service error: {error}", err=True)
+            raise typer.Exit(code=1) from None
+    typer.echo(f"Results: {folder}")
+    _write_answers_report(settings, split)
+
+
+@eval_app.command("answers-report")
+def eval_answers_report(
+    ctx: typer.Context,
+    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
+) -> None:
+    """Rewrite eval_root/answers_<split>.md from the results so far and the
+    hand checks, without answering anything."""
+    _write_answers_report(ctx.obj, split)
+
+
+def _write_answers_report(settings: Settings, split: str) -> None:
+    """The report of every dataset's and model's runs so far, so the models
+    are compared, with the expected answers checked by hand."""
+    try:
+        found = {
+            name: read_answer_runs(settings.eval_root / name / f"answers_{split}")
+            for name in ANSWER_DATASETS
+        }
+        checks = load_expected_checks(split)
+    except ValueError as error:
+        # ValueError includes pydantic's ValidationError for a faulty check.
+        typer.echo(f"Report not written: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    report = settings.eval_root / f"answers_{split}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(
+        answers_report(
+            split, {name: runs for name, runs in found.items() if runs}, checks
+        ),
+        encoding="utf-8",
+    )
+    typer.echo(f"Report: {report}")
+
+
+async def _evaluate_answers(
+    settings: Settings,
+    run: AnswerRun,
+    dataset: str,
+    split: str,
+    questions: list[Question],
+    left_out: list[str],
+    contexts: dict[str, str],
+    folder: Path,
+    resume: bool,
+) -> None:
+    """One run: checks the database and the services, then answers the
+    questions not yet answered, appending each result as it comes."""
+    engine = create_engine(settings)
+    try:
+        async with (
+            create_sessionmaker(engine)() as session,
+            httpx.AsyncClient(
+                base_url=settings.embeddings.url,
+                timeout=settings.embeddings.timeout_seconds,
+            ) as tei,
+            httpx.AsyncClient(
+                base_url=settings.reranker.url,
+                timeout=settings.reranker.timeout_seconds,
+            ) as reranker,
+        ):
+            await check_index(session, settings.chunking)
+            served = await _served_model(settings)
+            tei_info = reranker_info = None
+            if run.way in SEARCH_WAYS:
+                tei_info = await _info(tei)
+                if settings.retrieval.reranker:
+                    reranker_info = await _info(reranker)
+            commit, uncommitted = _git_commit()
+            info = AnswerRunInfo(
+                run=run.name,
+                way=run.way,
+                compared_with=run.compared_with,
+                dataset=dataset,
+                split=split,
+                database=settings.postgres_db,
+                llm=settings.llm,
+                retrieval=settings.retrieval,
+                chunking=settings.chunking,
+                questions=len(questions),
+                left_out=left_out,
+                started=datetime.now(UTC),
+                finished=None,
+                host=platform.node(),
+                commit=commit,
+                uncommitted_changes=uncommitted,
+                model=served,
+                tei=tei_info,
+                reranker=reranker_info,
+            )
+            done, info = start_files(folder, run.name, info, resume)
+            remaining = [each for each in questions if each.id not in done]
+            if done:
+                typer.echo(f"{run.name}: {len(done):,} answered before")
+            counted = len(done)
+
+            def finished(result: AnswerResult) -> None:
+                nonlocal counted
+                append_result(folder, run.name, result)
+                counted += 1
+                _progress(run.name, len(questions), counted)
+
+            await evaluate_answers(
+                session,
+                tei,
+                reranker,
+                chat_model(settings.llm),
+                settings,
+                run,
+                remaining,
+                contexts,
+                finished,
+            )
+    finally:
+        await engine.dispose()
+    write_info(
+        folder, run.name, info.model_copy(update={"finished": datetime.now(UTC)})
+    )
+
+
+async def _served_model(settings: Settings) -> dict[str, Any]:
+    """The LLM server's entry for the configured model in /v1/models."""
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(settings.llm.url.rstrip("/") + "/models")
+        response.raise_for_status()
+    for entry in response.json()["data"]:
+        if entry["id"] == settings.llm.model:
+            return dict(entry)
+    raise ValueError(f"{settings.llm.url} doesn't serve {settings.llm.model}")
+
+
+async def _info(service: httpx.AsyncClient) -> dict[str, Any]:
+    response = await service.get("/info")
+    response.raise_for_status()
+    return dict(response.json())
 
 
 def _questions(

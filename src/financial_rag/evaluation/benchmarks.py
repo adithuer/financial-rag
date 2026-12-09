@@ -439,6 +439,18 @@ def load_t2_questions(
     return questions
 
 
+def load_t2_contexts(
+    root: Path, dataset: Literal["finqa", "tatdqa"], split: str
+) -> dict[str, str]:
+    """Each question's text of its PDF as T²-RAGBench gives it (its context
+    field), by question id; step 20 answers from it."""
+    folder = f"t2-ragbench/data/{T2_FOLDERS[dataset]}/{split}"
+    return {
+        row["id"]: row["context"]
+        for row in read_jsonl(root / folder / "metadata.jsonl")
+    }
+
+
 def finqa_evidence(
     root: Path, split: str, rows: list[dict[str, Any]]
 ) -> list[tuple[Evidence, ...]]:

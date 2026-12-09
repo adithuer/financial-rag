@@ -1,0 +1,512 @@
+# T²-RAGBench expected answers checked by hand, for step 20's answer evaluation.
+#
+# Why: T²-RAGBench's questions were rewritten by an LLM, and some expected
+# answers are only a year. Each entry asks: does the expected answer, which
+# both scores compare against (program_answer), follow from the question and
+# the question's PDF?
+# - right: it follows.
+# - sign: the right magnitude, but the PDF or the question gives a sign or
+#   direction the expected answer drops or flips.
+# - unit: its scale or percent form doesn't match what the question asks, in
+#   a way the strict score can't read.
+# - wrong: it doesn't follow (another row, year, table or calculation).
+# - ambiguous: the question allows more than one answer.
+# year: the expected answer is a year. original: original_answer, for reading
+# only.
+#
+# Drawn on 2026-12-08 from the dev questions `eval answers` asks (rule 8 leaves
+# out yes/no questions and dates): 873 FinQA and 1,134 TAT-DQA, each in the
+# dataset's order, 25 per dataset with random.Random(20261207).sample(), a new
+# generator per dataset. The seed was fixed before the draw.
+# Labelled by Claude on 2026-12-08 from the dataset's text of each PDF (the PDF
+# itself where that text leaves out a row); not yet reviewed by a person.
+
+- dataset: finqa
+  id: finqa_dev_159
+  question: What was the total net change in the net fair value of derivatives outstanding
+    for ONEOK between December 31, 2007, and December 31, 2008, in thousands of dollars?
+  expected: '233629.0'
+  original: '233629'
+  label: right
+  year: false
+  reason: '258,800 - 25,171 = 233,629: the net fair value at the end of 2008 minus 2007.'
+- dataset: finqa
+  id: finqa_dev_817
+  question: At December 31, 2007, what percentage of the total future minimum commitments
+    under existing non-cancelable operating leases and purchase obligations for International
+    Paper did the purchase obligations represent?
+  expected: '0.7209944751381215'
+  original: 72.1%
+  label: wrong
+  year: false
+  reason: Uses the 2010 column alone (261 / 362); all years give 4,435 / 5,031 = 88.2%.
+- dataset: finqa
+  id: finqa_dev_104
+  question: What was the difference in percentage return for Philip Morris International's
+    common stock compared to the S&P 500 index for the five years ended 2018, considering
+    the cumulative total shareholder return as represented in the performance graph?
+  expected: '0.5380000000000001'
+  original: 53.8%
+  label: sign
+  year: false
+  reason: PMI's 96.50 minus the S&P 500's 150.30 is -53.8 points; the expected answer drops
+    the minus.
+- dataset: finqa
+  id: finqa_dev_726
+  question: What is the total change in the Deferred Acquisition Costs (DAC) balance for The
+    Hartford Financial Services Group, Inc. in 2011, resulting from all amortization accounts,
+    including 2014 DAC, 2014 DAC from discontinued operations, and 2014 DAC unlock benefit
+    (charge) pre-tax?
+  expected: '-3427.0'
+  original: '-3427'
+  label: right
+  year: false
+  reason: -2,920 + 0 - 507 = -3,427 for 2011; "2014" in the question and table is a dash read
+    as a number.
+- dataset: finqa
+  id: finqa_dev_149
+  question: What percentage of the company-owned facilities operated by Kraft Heinz as of
+    December 31, 2016, are located in the rest of the world?
+  expected: '0.3132530120481928'
+  original: 31.3%
+  label: right
+  year: false
+  reason: 26 of 83 owned facilities are in the rest of the world.
+- dataset: finqa
+  id: finqa_dev_147
+  question: What is the total return percentage of Ball Corporation's common stock over the
+    five-year period ending December 31, 2010, assuming a $100 investment on December 31,
+    2005, with all dividends reinvested?
+  expected: '34.96000000000001'
+  original: '34.96'
+  label: wrong
+  year: false
+  reason: 34.96 is the return to 12/31/09; to 12/31/10 the table gives 178.93, a return of
+    78.93%.
+- dataset: finqa
+  id: finqa_dev_669
+  question: What percentage of Lockheed Martin's total severance actions in 2011 were related
+    to the Aeronautics, Space Systems, and IS&GS business segments and Corporate Headquarters,
+    with specific reference to the $49 million, $48 million, and $39 million charges respectively,
+    as disclosed in the 2013 report?
+  expected: '0.3602941176470588'
+  original: 36%
+  label: wrong
+  year: false
+  reason: The question asks for all three charges, which make up the whole $136 million (100%);
+    36% is Aeronautics' $49 million alone.
+- dataset: finqa
+  id: finqa_dev_339
+  question: What was the performance difference between the Class B common stock of United
+    Parcel Service, Inc. and the Dow Jones Transportation Average for the five years ended
+    12/31/2006?
+  expected: '-33.84'
+  original: -33.84%
+  label: right
+  year: false
+  reason: UPS's 148.92 minus the Dow Jones Transportation Average's 182.76 = -33.84 points.
+- dataset: finqa
+  id: finqa_dev_321
+  question: For the quarter ending March 2003, what were the combined sales proceeds from
+    the disposal of subsidiaries' assets, as outlined in the AES Corporation's 2003 report,
+    specifically for the projects completed in March 2003?
+  expected: '613.0'
+  original: None
+  label: ambiguous
+  year: false
+  reason: The quarter ending March 2003 gives 495 + 59 + 30 + 29 = 613; the projects completed
+    in March give 30 + 29 = 59. The question asks both.
+- dataset: finqa
+  id: finqa_dev_308
+  question: What were the average proportional recoverable environmental capital expenditures
+    for the years December 31, 2015, 2014, and 2013, as reported by the AES Corporation in
+    their 2015 financial report, in millions?
+  expected: '159.33333333333334'
+  original: '159.3'
+  label: right
+  year: false
+  reason: 'Footnote 4: (205 + 163 + 110) / 3 = 159.3 million.'
+- dataset: finqa
+  id: finqa_dev_85
+  question: What was the percentage change in the balance of unrecognized tax benefits for
+    AES Corporation from January 1, 2015, to December 31, 2015, as reported in the Notes to
+    Consolidated Financial Statements for 2016?
+  expected: '-0.010723860589812333'
+  original: -1%
+  label: wrong
+  year: false
+  reason: 'Uses 2016 (373 to 369); 2015, which the question asks, goes from 394 to 373: -5.3%.'
+- dataset: finqa
+  id: finqa_dev_25
+  question: What was the change in the percentage of Market Street commitments rated BBB/BA
+    or below between December 31, 2008, and December 31, 2009, as reported by PNC Financial
+    Services in their 2009 financial report?
+  expected: '-1.0'
+  original: '-1'
+  label: right
+  year: false
+  reason: 'BBB/Baa fell from 3% to 2%: -1 point.'
+- dataset: finqa
+  id: finqa_dev_83
+  question: What was the 5-year cumulative total return percentage of Cadence Design Systems,
+    Inc.'s common stock, starting with a $100 investment on December 29, 2001, and ending
+    on December 30, 2006, considering reinvestment of dividends?
+  expected: '-0.20040000000000005'
+  original: -20.04%
+  label: right
+  year: false
+  reason: '79.96 at 12/30/06 on 100 invested: -20.04%.'
+- dataset: finqa
+  id: finqa_dev_627
+  question: If the fuel surcharge grows by the same rate as in 2014, what would the expected
+    2015 revenues be in billions for Union Pacific Corporation, considering the freight revenues
+    and fuel surcharge programs?
+  expected: '3.015384615384615'
+  original: '3.0'
+  label: ambiguous
+  year: false
+  reason: 2.8 x (2.8 / 2.6) = 3.02 from the rounded billions, but the text states a 6% growth,
+    giving 2.97; "2015 revenues" means fuel surcharge revenues only.
+- dataset: finqa
+  id: finqa_dev_611
+  question: What percentage of International Paper's consumer packaging sales in 2009 were
+    attributed to North American consumer packaging, given that the company's total consumer
+    packaging sales were $3.06 billion and North American consumer packaging net sales were
+    $2.2 billion?
+  expected: '0.7189542483660131'
+  original: 72%
+  label: right
+  year: false
+  reason: 2.2 / 3.06 = 71.9%.
+- dataset: finqa
+  id: finqa_dev_836
+  question: What were the cumulative lease payments made by LKQ Corporation to the employee
+    who became an officer of the company following the acquisition of his business from 2008
+    to 2010?
+  expected: '2.8'
+  original: '2.8'
+  label: right
+  year: false
+  reason: 1.0 + 0.9 + 0.9 = 2.8 million.
+- dataset: finqa
+  id: finqa_dev_329
+  question: What was the percentage of the principal and interest product relative to the
+    combined products of home equity lines of credit at PNC Financial Services as of December
+    31, 2011?
+  expected: '0.22735042735042735'
+  original: 23%
+  label: wrong
+  year: false
+  reason: Uses the 2012 row alone (266 / 1,170); the totals give 7,616 / 20,723 = 36.8%.
+- dataset: finqa
+  id: finqa_dev_664
+  question: What percentage of JPMorgan Chase-sponsored QSPEs that hold ASF framework loans
+    are serviced by the firm, as of December 31, 2007?
+  expected: '10.3'
+  original: '10.3'
+  label: wrong
+  year: false
+  reason: 10.3 is the $ billions not serviced by the firm (20.0 - 9.7); the share serviced
+    is 9.7 / 20.0 = 48.5%.
+- dataset: finqa
+  id: finqa_dev_152
+  question: What is the percentage growth of Republic Services' aggregate fair values of outstanding
+    fuel hedges from $34.4 million as of December 31, 2014, to $37.8 million as of December
+    31, 2015?
+  expected: '0.09883720930232555'
+  original: 9.9%
+  label: right
+  year: false
+  reason: (37.8 - 34.4) / 34.4 = 9.9%.
+- dataset: finqa
+  id: finqa_dev_554
+  question: What was the net change in the total staff at Goldman Sachs from 2015 to 2016?
+  expected: '-2400.0'
+  original: '-2400'
+  label: right
+  year: false
+  reason: Total staff 34,400 in 2016 minus 36,800 in 2015.
+- dataset: finqa
+  id: finqa_dev_658
+  question: What is the total cash outlay for Ball Corporation's common stock repurchases
+    during the period from October 1 to October 28, 2007, as reported in the company's quarterly
+    filings for 2007?
+  expected: '37.75428076'
+  original: '37.8'
+  label: unit
+  year: false
+  reason: 705,292 shares x $53.53 = $37,754,281; the expected answer is in millions, which
+    neither the question nor the table names.
+- dataset: finqa
+  id: finqa_dev_233
+  question: What percentage of Lockheed Martin's total commitment that expires in less than
+    1 year, as of December 31, 2005, is subject to renewal, according to the breakdown of
+    commitment expiration by period?
+  expected: '0.9327835051546391'
+  original: 93.3%
+  label: wrong
+  year: false
+  reason: Uses standby letters of credit alone (2,262 / 2,425); total commitments renewing
+    are (2,262 + 38) / 2,505 = 91.8%.
+- dataset: finqa
+  id: finqa_dev_11
+  question: What percentage of Packaging Corporation of America's total purchase commitments,
+    which amount to $44,572 thousand as of 2009, are due after 2014?
+  expected: '0.561967154267253'
+  original: 56%
+  label: right
+  year: false
+  reason: 25,048 due thereafter of 44,572.
+- dataset: finqa
+  id: finqa_dev_690
+  question: What is the percentage increase in the net cash provided by Lockheed Martin's
+    operating activities in 2010 compared to 2009, as reflected in the company's 2010 financial
+    report?
+  expected: '0.11786952410967538'
+  original: 11.8%
+  label: right
+  year: false
+  reason: (3,547 - 3,173) / 3,173 = 11.8%.
+- dataset: finqa
+  id: finqa_dev_205
+  question: As of December 31, 2014, what percentage of the ending balance in unrecognized
+    tax benefits at Morgan Stanley did the accrued interest represent, considering the total
+    amount of unrecognized tax benefits was approximately $2.2 billion?
+  expected: '0.11579892280071813'
+  original: 11.6%
+  label: right
+  year: false
+  reason: Accrued interest 258 of the 2,228 ending balance.
+- dataset: tatdqa
+  id: tatqa_dev_10526
+  question: What was the percentage change in operating earnings from the first quarter to
+    the second quarter of 2019 for CTS Corporation?
+  expected: '20.15'
+  original: '20.15'
+  label: right
+  year: false
+  reason: (17,083 - 14,218) / 14,218 = 20.15%.
+- dataset: tatdqa
+  id: tatqa_dev_10418
+  question: What is the difference in the gains on the sale of Jack in the Box company-operated
+    restaurants between the 2018 and 2019 fiscal years, as reported in the refranchising summary
+    of the 2019 financial report?
+  expected: '44798.0'
+  original: '44798'
+  label: right
+  year: false
+  reason: 46,164 in 2018 minus 1,366 in 2019, in thousands.
+- dataset: tatdqa
+  id: tatqa_dev_10505
+  question: What was the amount of additions based on tax positions taken during a prior period
+    for Advanced Energy Industries, Inc. in 2019?
+  expected: '484.0'
+  original: '[''484'']'
+  label: right
+  year: false
+  reason: 484 in 2019, in thousands.
+- dataset: tatdqa
+  id: tatqa_dev_10501
+  question: What is the percentage decrease in cash provided from financing activities for
+    Acura Pharmaceuticals Inc. from 2018 to 2019, as reflected in the company's 2019 financial
+    report?
+  expected: '-21.92'
+  original: '-21.92'
+  label: sign
+  year: false
+  reason: The question asks for the percentage decrease, which is 21.92%; the expected answer
+    gives the change, -21.92.
+- dataset: tatdqa
+  id: tatqa_dev_10885
+  question: What was the amount of accrued compensation and benefits for Carpenter Technology
+    Corp in the fiscal year 2019?
+  expected: '71.2'
+  original: '[''$71.2'']'
+  label: right
+  year: false
+  reason: $71.2 million at June 30, 2019.
+- dataset: tatdqa
+  id: tatqa_dev_10847
+  question: What was the percentage change in Auto Trader Group plc's Capital redemption reserve
+    from £0.5m in 2018 to the value reported in the 2019 company balance sheet?
+  expected: '40.0'
+  original: '40'
+  label: right
+  year: false
+  reason: '0.5 to 0.7 £m: 40%.'
+- dataset: tatdqa
+  id: tatqa_dev_10824
+  question: What percentage of the diluted earnings per share in 2019 for Woolworths Limited
+    is attributed to continuing operations?
+  expected: '55.44'
+  original: '55.44'
+  label: right
+  year: false
+  reason: Diluted EPS from continuing operations 113.6 of 204.9 cents.
+- dataset: tatdqa
+  id: tatqa_dev_10380
+  question: What is the change in the cost of revenue for Software delivery, support, and
+    maintenance at Netsmart between 2018 and 2017?
+  expected: '-596.0'
+  original: '-596'
+  label: wrong
+  year: false
+  reason: -596 is from the table of the discontinued Horizon Clinicals and Series2000 products
+    (2,322 - 2,918); Netsmart's table gives 60,100 - 51,079 = 9,021.
+- dataset: tatdqa
+  id: tatqa_dev_10257
+  question: In the 2019 report of iselect-ltd, for which year is the EBITDA from continuing
+    operations higher?
+  expected: '2018.0'
+  original: '[''2018'']'
+  label: right
+  year: true
+  reason: EBITDA from continuing operations 10,878 in 2018 against 7,202 in 2019.
+- dataset: tatdqa
+  id: tatqa_dev_10375
+  question: What is the proportion, in percentage, of the sum of deferred revenue and accrued
+    warranty over the gross deferred tax assets for the year ended March 31, 2019, in the
+    Components of the net deferred income tax assets table of Westell Technologies Inc.?
+  expected: '1.18'
+  original: '1.18'
+  label: right
+  year: false
+  reason: (425 + 33) / 38,771 = 1.18%; the gross assets are printed in parentheses, but they
+    are assets.
+- dataset: tatdqa
+  id: tatqa_dev_10865
+  question: What was the average unrecognized tax benefit - beginning balance for Quotient
+    Technology Inc. from 2017 to 2019?
+  expected: '7397.0'
+  original: '7397'
+  label: right
+  year: false
+  reason: (8,217 + 7,527 + 6,447) / 3 = 7,397.
+- dataset: tatdqa
+  id: tatqa_dev_10511
+  question: What is the percentage change in the total balance of goodwill of the Network
+    Software & Systems segment in 2019 compared to 2018?
+  expected: '49.92'
+  original: '49.92'
+  label: right
+  year: false
+  reason: (3,933.5 - 2,623.7) / 2,623.7 = 49.92%.
+- dataset: tatdqa
+  id: tatqa_dev_11314
+  question: What was the increase in valuation allowance for Guidewire Software Inc. in the
+    fiscal year ended July 31, 2019, as compared to the previous year?
+  expected: '2900000.0'
+  original: '[''$2.9 million'']'
+  label: right
+  year: false
+  reason: The text states an increase of $2.9 million; the table gives 31,421 - 28,541 = 2,880
+    thousand, which the strict score doesn't accept.
+- dataset: tatdqa
+  id: tatqa_dev_10675
+  question: What was the percentage increase in sales for Endeavour Drinks between the financial
+    years F19 and F18, according to the provided table?
+  expected: '5.0'
+  original: '[''5.0%'']'
+  label: right
+  year: false
+  reason: The table prints 5.0%.
+- dataset: tatdqa
+  id: tatqa_dev_10230
+  question: What is the average discount rate used for actuarial valuations of the Woolworths
+    Group Superannuation Plan in 2018 and 2019?
+  expected: '3.35'
+  original: '3.35'
+  label: right
+  year: false
+  reason: (3.8 + 2.9) / 2 = 3.35.
+- dataset: tatdqa
+  id: tatqa_dev_10618
+  question: What was the value of Net operating loss and credit carryforwards as of April
+    27, 2018, for NetApp Inc.?
+  expected: '131.0'
+  original: '[''131'']'
+  label: right
+  year: false
+  reason: 131 at April 27, 2018, in millions.
+- dataset: tatdqa
+  id: tatqa_dev_11042
+  question: What was the decrease in North America expenses from 2018 to 2019 for Travelzoo?
+  expected: '2200000.0'
+  original: '[''$2.2 million'']'
+  label: right
+  year: false
+  reason: The text states $2.2 million.
+- dataset: tatdqa
+  id: tatqa_dev_11106
+  question: In the 2019 report of Cubic Corporation, a company operating in the defense and
+    transportation sector, what year had the lowest diluted earnings per share as indicated
+    in the contract estimates table?
+  expected: '2018.0'
+  original: '[''2018'']'
+  label: right
+  year: true
+  reason: -0.19 in 2018 is the lowest of -0.08, -0.19 and 0.12.
+- dataset: tatdqa
+  id: tatqa_dev_10467
+  question: What was the Non-Swiss income before taxes for Logitech International S.A. in
+    2018, as reported in the company's 2019 financial statements?
+  expected: '54330.0'
+  original: '[''54,330'']'
+  label: right
+  year: false
+  reason: 54,330 in fiscal 2018, in thousands.
+- dataset: tatdqa
+  id: tatqa_dev_10639
+  question: What is the percentage change in sales for the 'Other' geographic region from
+    2018 to 2019 for Cubic Corporation?
+  expected: '-22.22'
+  original: '-22.22'
+  label: wrong
+  year: false
+  reason: '-22.22 is the Other contract type (44.1 / 56.7); the Other geographic region gives
+    84.2 / 81.3: +3.57%.'
+- dataset: tatdqa
+  id: tatqa_dev_10626
+  question: What was the total revenue for network-1-technologies in 2019, as per the revenue
+    disaggregated by source?
+  expected: '3037000.0'
+  original: '[''$3,037,000'']'
+  label: right
+  year: false
+  reason: $3,037,000.
+- dataset: tatdqa
+  id: tatqa_dev_10699
+  question: What was the value of state licenses on December 31, 2018, for hc2-holdings-inc?
+  expected: '2.5'
+  original: '[''2.5'']'
+  label: right
+  year: false
+  reason: 2.5 in millions.
+- dataset: tatdqa
+  id: tatqa_dev_10984
+  question: What was the percentage increase in the ship management creditors for GasLog Ltd
+    from December 31, 2018, to December 31, 2019?
+  expected: '22.39'
+  original: '22.39'
+  label: right
+  year: false
+  reason: (328 - 268) / 268 = 22.39%.
+- dataset: tatdqa
+  id: tatqa_dev_11186
+  question: What was the amount of trade accounts receivable sold without recourse by stmicroelectronics
+    in 2019, as reported in the trade accounts receivable section of the financial report?
+  expected: '75000000.0'
+  original: '[''$75 million'']'
+  label: right
+  year: false
+  reason: The text states $75 million.
+- dataset: tatdqa
+  id: tatqa_dev_11212
+  question: What was the ratio of domestic-state tax credit carryforwards to domestic-federal
+    tax credit carryforwards as of August 31, 2019, for Jabil Circuit Inc?
+  expected: '8.33'
+  original: '8.33'
+  label: unit
+  year: false
+  reason: 3,313 / 39,784 is a ratio of 0.0833; the expected answer is it as a percentage.
+    The dataset's text leaves out the federal row; the PDF prints it.

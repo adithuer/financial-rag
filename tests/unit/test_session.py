@@ -19,6 +19,7 @@ def make_settings(password: str) -> Settings:
             model="qwen3:4b",
             temperature=0,
             context_tokens=8192,
+            answer_tokens=512,
             timeout_seconds=600,
         ),
         postgres_user="app",

@@ -1,0 +1,9 @@
+# The larger model for step 20's answer evaluation, over conf/config.yaml and
+# a dataset's file:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/finqa.yaml:conf/eval/llm-larger.yaml uv run financial-rag eval answers
+# Results go to the model's own folder. Same context as the default model.
+
+llm:
+  # Qwen3-30B-A3B-Instruct-2507: 30B parameters, 3B active per token, without
+  # thinking. vLLM: Qwen/Qwen3-30B-A3B-Instruct-2507.
+  model: qwen3:30b-a3b-instruct-2507-q4_K_M

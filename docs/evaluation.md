@@ -287,8 +287,8 @@ tmux new -s eval-dev 'bash scripts/eval_dev.sh; exec bash'
 tmux new -s eval-test 'bash scripts/eval_test.sh; exec bash'   # once, after dev
 ```
 
-- **`eval_dev.sh`:** step 17's runs, then step 18's. `eval retrieval` refuses a run a dataset doesn't have, so step 17's two heading runs have their own command with `--datasets financebench`. Running the script again repeats every run; for one step only, run its lines alone.
-- **`eval_test.sh`:** step 17's `baseline` with the settings chosen on dev, then step 18's `reranker`, compared with it. Keep `retrieval.reranker: false` while it runs; otherwise `baseline` already uses the reranker, and the two runs are the same.
+- **`eval_dev.sh`:** step 17's runs, then step 18's, then step 20's answers (`scripts/eval_answers.py`, below). `eval retrieval` refuses a run a dataset doesn't have, so step 17's two heading runs have their own command with `--datasets financebench`. Running the script again repeats every run; for one step only, run its lines alone.
+- **`eval_test.sh`:** step 17's `baseline` with the settings chosen on dev, then step 18's `reranker`, compared with it, then step 20's answers with the instruct model. Keep `retrieval.reranker: false` while it runs; otherwise `baseline` already uses the reranker, and the two runs are the same.
 - **Watching:** `exec bash` keeps the window open at the end; Ctrl+B D leaves it running, and `tmux attach -t eval-dev` returns to it.
 - **A new step** adds its commands at the end of both scripts, under a comment saying what they test.
 
@@ -316,6 +316,58 @@ uv run financial-rag worker --until-done                     # returns when no j
 ```
 
 `eval retrieval` finds a variant's database by its file name and stops, naming the database and the `CONFIG_FILE` to process it with, if a database is missing, has no processed documents, or wasn't chunked as its file says. Each run writes `.data/eval/<dataset>/retrieval_<split>/<run>.jsonl` (one line per question, with every hit) and `<run>.json` (its settings, database, document counts, host, TEI model and number format, the reranker's for runs with it on, and git commit); the report is computed from these files and takes about a minute and a half for every dev run.
+
+## Answer evaluation
+
+`financial-rag eval answers` asks FinQA's and TAT-DQA's numeric questions (yes/no questions and dates are left out) and scores each answer twice: T²-RAGBench's Number Match and our strict score, which also checks sign and scale. Six runs give the LLM its sources in different ways:
+
+| Run | Sources | Compared with |
+| --- | --- | --- |
+| `closed-book` | none: what the model already knows | – |
+| `dataset-text` | the question's page as T²-RAGBench gives it | – |
+| `parsed-text` | our parsed text of the same PDF, as much as fits | `dataset-text` |
+| `search` | search in the question's company, reranker off | `parsed-text` |
+| `search-reranker` | the same with the reranker | `search` |
+| `hidden-pdf` | search without the question's PDF; "not found" is right | – |
+
+Results go to `.data/eval/<dataset>/answers_<split>/<model>/<run>.jsonl` and `.json`; the report, `.data/eval/answers_<split>.md`, covers every dataset's and model's runs so far, and `financial-rag eval answers-report` rewrites it without answering anything.
+
+### Models
+
+| Name | Model | Config over the dataset's | Runs |
+| --- | --- | --- | --- |
+| `instruct` | `qwen3:4b-instruct-2507-q4_K_M` | – (`conf/config.yaml`'s) | all six |
+| `larger` | `qwen3:30b-a3b-instruct-2507-q4_K_M` | `conf/eval/llm-larger.yaml` | all six |
+| `thinking` | `qwen3:4b-thinking-2507-q4_K_M` | `conf/eval/llm-thinking.yaml` | `search`, the run its rule decides on |
+
+Ollama sets the context per server, not per request: the thinking model has 20,480 tokens (12,288 more for its reasoning, so the sources keep the same room), the others 8,192. Started by hand, it needs Ollama restarted with that context, `OLLAMA_CONTEXT_LENGTH=20480 GPU=1 make up`.
+
+### On a DGX Spark
+
+Prepared as for the retrieval evaluation (above), in `tmux`:
+
+```bash
+uv run python scripts/eval_answers.py            # --dry-run prints the commands
+```
+
+1. **Checks, benchmark data and the FinQA and TAT-DQA databases,** as `scripts/eval_retrieval.py` does; done steps do nothing.
+2. **Each model:** Ollama is restarted with the model's context, the model pulled if missing and loaded; the script stops unless Ollama reports that context and holds the whole model on the GPU.
+3. **Each dataset and run:** `eval answers --run <run>`; a run whose files exist goes on with `--resume`, so a finished run does nothing and a stopped one continues. Start the script again after an interruption. `--resume` refuses a run that ran with another setup, such as another commit; then delete its two files to start it anew.
+4. **At the end,** Ollama is restarted with `conf/config.yaml`'s context, and `.data/eval/answers-<split>-<host>-<time>.tar.gz` holds the report, the results and the logs (`.data/eval/answers-runs/<split>-<time>/`). Unpack it in the laptop's `.data/eval/`.
+
+- **Order and time:** the instruct model, then the larger one, then the thinking model, each on FinQA then TAT-DQA; all dev questions (873 FinQA, 1,134 TAT-DQA). Estimated before the first run: about 12 h for the instruct model, 15–20 h for the larger one and 20–25 h for the thinking model's one run. Stopped early, the report shows what is done.
+- **Only some:** `--model instruct --model larger`, `--run search` (for every model given).
+- **Test, once, with the chosen settings:** `--split test --model instruct`, in `scripts/eval_test.sh`.
+
+### Smoke run on the laptop
+
+```bash
+make up
+uv run python scripts/eval_answers.py --smoke 2 --model instruct                  # every run
+uv run python scripts/eval_answers.py --smoke 1 --model thinking --run dataset-text  # Ollama with 20,480 tokens
+```
+
+Without `--model`, it runs every model; the larger one doesn't fit in the laptop's memory. As the retrieval smoke run: the scorable questions with the smallest PDFs, a throwaway Postgres, everything in `.data/smoke/`, no GPU checks. Ollama is restarted without `compose.gpu.yaml`, so it runs on the CPU; `GPU=1 make up` puts it back on the GPU. With only the smoke copy's PDFs, `hidden-pdf` has few or no other PDFs of the company to search. The numbers mean nothing; the run shows that the steps work together.
 
 ## Jobs on a GPU cluster
 

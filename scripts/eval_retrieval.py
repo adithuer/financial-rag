@@ -31,7 +31,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -471,19 +471,25 @@ class Smoke:
 
 @contextlib.contextmanager
 def smoke_copy(
-    base: Settings, datasets: Sequence[str], split: str, count: int, dry_run: bool
+    base: Settings,
+    datasets: Sequence[str],
+    split: str,
+    count: int,
+    dry_run: bool,
+    keep: Callable[[Question], bool] | None = None,
 ) -> Iterator[Smoke]:
     """For each dataset, the `count` questions of the split with the smallest
-    PDFs: their PDFs with their paths, their metadata rows and an extra config
-    file, in SMOKE_ROOT made anew; and a throwaway Postgres, removed at the end.
-    In a dry run, only what it would be."""
+    PDFs, among those `keep` accepts: their PDFs with their paths, their
+    metadata rows and an extra config file, in SMOKE_ROOT made anew; and a
+    throwaway Postgres, removed at the end. In a dry run, only what it would
+    be."""
     port = free_port()
     smoke = Smoke()
     if not dry_run and SMOKE_ROOT.exists():
         shutil.rmtree(SMOKE_ROOT)
     for dataset in datasets:
         own = load_settings([CONFIG, Path(f"conf/eval/{dataset}.yaml")])
-        chosen = smallest_pdfs(base.benchmarks_root, dataset, split, count)
+        chosen = smallest_pdfs(base.benchmarks_root, dataset, split, count, keep)
         folder = SMOKE_ROOT / dataset
         smoke.configs[dataset] = folder / "config.yaml"
         smoke.metadata[dataset] = folder / "metadata.csv"
@@ -519,14 +525,25 @@ def smoke_copy(
         yield smoke
 
 
-def smallest_pdfs(root: Path, dataset: str, split: str, count: int) -> list[Question]:
-    """The `count` questions of the split whose PDFs are the smallest files."""
+def smallest_pdfs(
+    root: Path,
+    dataset: str,
+    split: str,
+    count: int,
+    keep: Callable[[Question], bool] | None = None,
+) -> list[Question]:
+    """The `count` questions of the split whose PDFs are the smallest files,
+    among those `keep` accepts."""
     questions = (
         load_financebench_questions(root, FINANCEBENCH_SPLITS)
         if dataset == "financebench"
         else load_t2_questions(root, cast(Literal["finqa", "tatdqa"], dataset))
     )
-    in_split = [question for question in questions if question.split == split]
+    in_split = [
+        question
+        for question in questions
+        if question.split == split and (keep is None or keep(question))
+    ]
     return sorted(in_split, key=lambda q: (root / q.pdf).stat().st_size)[:count]
 
 

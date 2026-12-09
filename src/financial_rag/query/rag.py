@@ -36,15 +36,12 @@ from financial_rag.query.prompts import (
 from financial_rag.query.search import Hit, search
 from financial_rag.tei import count_tokens
 
-# Tokens of the context kept for the LLM's answer, a short JSON object; also
-# the most it may write.
-ANSWER_TOKENS = 512
 # The LLM's tokens per token of the embedding model, which TEI counts: Qwen3
 # counted 0.96 to 1.20 times as many on six FinQA and TAT-DQA pages and 1.06
 # times on the rules (2026-12-06); 1.25 leaves a margin.
 TOKEN_FACTOR = 1.25
 
-_RESPONSE_FORMAT = {
+RESPONSE_FORMAT = {
     "type": "json_schema",
     "json_schema": {
         "name": "answer",
@@ -66,6 +63,9 @@ class RagAnswer:
     formula: str | None = None
     # The formula's value, unrounded.
     value: Decimal | None = None
+    # Without a formula, the answer's main number as the LLM wrote it, such as
+    # "-1,212"; step 20 scores it.
+    number: str | None = None
     sources: list[Source] = field(default_factory=list)
     candidates: list[str] = field(default_factory=list)
     # What failed in each attempt that failed, for the logs.
@@ -94,11 +94,11 @@ async def answer_question(
     ranked = await search(
         session, tei, reranker, settings.retrieval, question, company_ids
     )
-    sources = await _sources(session, tei, settings.llm, ranked, question)
+    sources = await prompt_sources(session, tei, settings.llm, ranked, question)
     return await answer_from_sources(model, question, sources)
 
 
-async def _sources(
+async def prompt_sources(
     session: AsyncSession,
     tei: httpx.AsyncClient,
     settings: LlmSettings,
@@ -119,14 +119,22 @@ async def _sources(
     def source(hit: Hit, id: int) -> Source:
         company, report_year = documents[hit.document_id]
         return Source(
-            id, company, report_year, hit.page, hit.page_to, hit.kind, hit.text
+            id,
+            company,
+            report_year,
+            hit.page,
+            hit.page_to,
+            hit.kind,
+            hit.text,
+            hit.document_id,
+            hit.chunk_id,
         )
 
     fixed = "\n\n".join(message.text for message in messages([], question))
     blocks = [source_block(source(hit, 0)) for hit in hits]
     [fixed_tokens, *block_tokens] = await count_tokens(tei, [fixed, *blocks])
     tokens = dict(zip((hit.chunk_id for hit in hits), block_tokens, strict=True))
-    budget = int((settings.context_tokens - ANSWER_TOKENS) / TOKEN_FACTOR)
+    budget = int((settings.context_tokens - settings.answer_tokens) / TOKEN_FACTOR)
     chosen = fit_sources(
         [[(hit, tokens[hit.chunk_id]) for hit in hits] for hits in ranked],
         budget - fixed_tokens,
@@ -164,7 +172,7 @@ async def answer_from_sources(
     """
     if not sources:
         return RagAnswer(kind="not_found")
-    llm = model.bind(response_format=_RESPONSE_FORMAT, max_tokens=ANSWER_TOKENS)
+    llm = model.bind(response_format=RESPONSE_FORMAT)
     history: list[BaseMessage] = messages(sources, question)
     problems: list[str] = []
     for _ in range(2):
@@ -194,6 +202,7 @@ async def answer_from_sources(
                     unit=parsed.unit,
                     formula=parsed.formula,
                     value=value,
+                    number=parsed.number,
                     sources=cited,
                     problems=problems,
                 )

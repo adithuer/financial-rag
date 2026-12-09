@@ -1,0 +1,283 @@
+"""Step 20's answer evaluation in one go, for the DGX Spark.
+
+Checks the GPU and TEI, downloads the benchmarks, imports and indexes FinQA's
+and TAT-DQA's evaluation databases, then for each model restarts Ollama with
+the model's context and runs `financial-rag eval answers` for each dataset and
+run; packs the results to bring back. docs/evaluation.md says how to prepare
+the machine. Run from the project root:
+
+    uv run python scripts/eval_answers.py [--split dev] [--model NAME ...]
+        [--run NAME ...] [--workers 4] [--smoke N] [--dry-run]
+
+Every step does nothing when its work is done; a run whose files exist goes
+on with --resume. So after an interruption, start it again.
+
+With --smoke N, the same steps run on a small copy, on the CPU: for each
+dataset, the N scorable questions with the smallest PDFs, on a throwaway
+Postgres, with everything in .data/smoke/.
+"""
+
+import argparse
+import contextlib
+import json
+import os
+import platform
+import subprocess
+import sys
+import tarfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+from eval_retrieval import (
+    CONFIG,
+    SMOKE_ROOT,
+    Smoke,
+    Steps,
+    check_machine,
+    count_documents,
+    databases,
+    smoke_copy,
+    timed,
+)
+
+from financial_rag.config import load_settings
+from financial_rag.evaluation.answers import (
+    ANSWER_DATASETS,
+    ANSWER_RUNS,
+    expected_number,
+    model_folder,
+)
+
+# Each model's config file over the dataset's; the instruct model is
+# config.yaml's.
+MODELS: dict[str, Path | None] = {
+    "instruct": None,
+    "larger": Path("conf/eval/llm-larger.yaml"),
+    "thinking": Path("conf/eval/llm-thinking.yaml"),
+}
+# The runs of each model without --run, in this order (decision of
+# 2026-12-09): the thinking model only on the run its rule decides on.
+MODEL_RUNS = {
+    "instruct": [run.name for run in ANSWER_RUNS],
+    "larger": [run.name for run in ANSWER_RUNS],
+    "thinking": ["search"],
+}
+# Ollama on the GPU; a smoke run keeps it on the CPU.
+GPU_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.gpu.yaml"]
+CPU_COMPOSE = ["docker", "compose"]
+
+
+def main() -> None:
+    args = parse_args()
+    base = load_settings([CONFIG])
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    eval_root = SMOKE_ROOT / "eval" if args.smoke else base.eval_root
+    # Logs and document counts of this invocation.
+    folder = eval_root / "answers-runs" / f"{args.split}-{stamp}"
+    steps = Steps(
+        folder / "logs",
+        args.dry_run,
+        {"CUDA_VISIBLE_DEVICES": ""} if args.smoke else {},
+    )
+    compose = CPU_COMPOSE if args.smoke else GPU_COMPOSE
+    with timed("Checks of the GPU and of TEI"):
+        if args.smoke:
+            print("  skipped: a smoke run uses no GPU")
+        elif args.dry_run:
+            print(
+                "  torch on CUDA, Docling on CUDA, both TEI services in float16 "
+                "with their CPU results"
+            )
+        else:
+            check_machine(base)
+    with timed("Benchmark data"):
+        steps.run("benchmarks-download", [CONFIG], "benchmarks", "download")
+        steps.run("benchmarks-metadata", [CONFIG], "benchmarks", "metadata")
+    with contextlib.ExitStack() as stack:
+        smoke = Smoke()
+        if args.smoke:
+            with timed(f"Smoke copy: {args.smoke} question(s) per dataset"):
+                smoke = stack.enter_context(
+                    smoke_copy(
+                        base,
+                        ANSWER_DATASETS,
+                        args.split,
+                        args.smoke,
+                        args.dry_run,
+                        # Rule 8 leaves out yes/no questions and dates.
+                        lambda question: expected_number(question.answer) is not None,
+                    )
+                )
+        documents = {}
+        for dataset in ANSWER_DATASETS:
+            plain = databases(dataset)[0]
+            files = databases(dataset, smoke.configs.get(dataset))[0]
+            metadata = smoke.metadata.get(
+                dataset, base.benchmarks_root / f"{dataset}.metadata.csv"
+            )
+            name = load_settings(plain).postgres_db
+            with timed(f"Database {name}"):
+                steps.run(f"{name}-db-create", files, "db", "create")
+                steps.run(f"{name}-db-upgrade", files, "db", "upgrade")
+                steps.run(
+                    f"{name}-import", files, "import", "--metadata", str(metadata)
+                )
+                steps.run(
+                    f"{name}-worker",
+                    files,
+                    "worker",
+                    "--until-done",
+                    workers=1 if args.smoke else args.workers,
+                )
+                if not args.dry_run:
+                    documents[name] = count_documents(load_settings(files))
+        if not args.dry_run:
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "documents.json").write_text(
+                json.dumps(documents, indent=2) + "\n", encoding="utf-8"
+            )
+        for model in args.model:
+            extra = [MODELS[model]] if MODELS[model] else []
+            llm = load_settings([CONFIG, *extra]).llm
+            with timed(f"Ollama with {llm.model}, {llm.context_tokens:,} tokens"):
+                start_ollama(compose, llm.url, llm.model, llm.context_tokens, args)
+            for dataset in ANSWER_DATASETS:
+                files = [*databases(dataset, smoke.configs.get(dataset))[0], *extra]
+                for run in args.run or MODEL_RUNS[model]:
+                    with timed(f"{model}: {dataset}, {run}"):
+                        steps.run(
+                            f"answers-{model}-{dataset}-{run}",
+                            files,
+                            *answers_command(files, dataset, run, smoke, args),
+                        )
+        with timed(f"Ollama back to {base.llm.context_tokens:,} tokens"):
+            start_ollama(
+                compose, base.llm.url, base.llm.model, base.llm.context_tokens, args
+            )
+    with timed("Packing"):
+        if args.dry_run:
+            print(f"  the report, the result folders and {folder}")
+        else:
+            print(f"  {pack(eval_root, args.split, folder, stamp)}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--split", choices=("dev", "test"), default="dev")
+    parser.add_argument(
+        "--model",
+        action="append",
+        choices=MODELS,
+        help="Only this model; repeat it for several. All without it.",
+    )
+    parser.add_argument(
+        "--run",
+        action="append",
+        choices=[run.name for run in ANSWER_RUNS],
+        help="Only this run, for every model; repeat it for several. Without "
+        "it, each model's runs (the thinking model: search only).",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=4, help="Workers per database, at once."
+    )
+    parser.add_argument(
+        "--smoke",
+        type=int,
+        metavar="N",
+        help="A small run on the CPU: N questions per dataset, a throwaway Postgres.",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print the commands; run nothing."
+    )
+    args = parser.parse_args()
+    # In MODELS' order, whatever the order given.
+    args.model = [name for name in MODELS if not args.model or name in args.model]
+    return args
+
+
+def answers_command(
+    files: list[Path],
+    dataset: str,
+    run: str,
+    smoke: Smoke,
+    args: argparse.Namespace,
+) -> list[str]:
+    """`eval answers` for one run; with --resume if its files exist, so a
+    finished run does nothing and a stopped one goes on."""
+    command = ["eval", "answers", dataset, "--split", args.split, "--run", run]
+    for id_ in smoke.questions.get(dataset, ()):
+        command += ["--question", id_]
+    if not args.dry_run:
+        settings = load_settings(files)
+        results = (
+            settings.eval_root
+            / dataset
+            / f"answers_{args.split}"
+            / model_folder(settings.llm.model)
+            / f"{run}.json"
+        )
+        if results.is_file():
+            command.append("--resume")
+    return command
+
+
+def start_ollama(
+    compose: list[str], url: str, model: str, context: int, args: argparse.Namespace
+) -> None:
+    """Ollama restarted with the context, the model pulled if missing and
+    loaded; stop the script unless Ollama reports that context and, outside a
+    smoke run, holds the whole model on the GPU."""
+    up = [*compose, "up", "-d", "--wait", "ollama"]
+    show = [*compose, "exec", "ollama", "ollama", "show", model]
+    pull = [*compose, "exec", "ollama", "ollama", "pull", model]
+    print(f"  OLLAMA_CONTEXT_LENGTH={context} {' '.join(up)}")
+    print(f"  {' '.join(pull)}, if missing")
+    if args.dry_run:
+        return
+    env = os.environ | {"OLLAMA_CONTEXT_LENGTH": str(context)}
+    subprocess.run(up, env=env, check=True, stdout=subprocess.DEVNULL)
+    if subprocess.run(show, capture_output=True, check=False).returncode != 0:
+        subprocess.run(pull, check=True)
+    server = url.removesuffix("/v1")
+    # One token, so the model is loaded and /api/ps lists it.
+    loading = httpx.post(
+        f"{server}/api/generate",
+        json={
+            "model": model,
+            "prompt": "Hi",
+            "stream": False,
+            "options": {"num_predict": 1},
+        },
+        timeout=600,
+    )
+    if not loading.is_success:
+        sys.exit(f"Ollama couldn't load {model}: {loading.text}")
+    loaded = httpx.get(f"{server}/api/ps", timeout=30).json()["models"]
+    [entry] = [each for each in loaded if each["name"] == model]
+    print(
+        f"  context {entry['context_length']:,}, "
+        f"{entry['size_vram'] / 1e9:.1f} of {entry['size'] / 1e9:.1f} GB on the GPU"
+    )
+    if entry["context_length"] != context:
+        sys.exit(f"Ollama runs {model} with {entry['context_length']} tokens")
+    if not args.smoke and entry["size_vram"] < entry["size"]:
+        sys.exit(f"Ollama doesn't hold all of {model} on the GPU")
+
+
+def pack(root: Path, split: str, folder: Path, stamp: str) -> Path:
+    """The report, every dataset's result folders and this invocation's logs
+    and document counts, in one archive in `root`, the eval_root."""
+    archive = root / f"answers-{split}-{platform.node()}-{stamp}.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(root / f"answers_{split}.md", arcname=f"answers_{split}.md")
+        for dataset in ANSWER_DATASETS:
+            results = root / dataset / f"answers_{split}"
+            if results.is_dir():
+                tar.add(results, arcname=str(results.relative_to(root)))
+        tar.add(folder, arcname=str(folder.relative_to(root)))
+    return archive
+
+
+if __name__ == "__main__":
+    main()

@@ -304,7 +304,7 @@ async def evaluate_run(
     question's PDF isn't a document with a company in this database, such as
     another dataset's. `progress` gets the number of questions done after each.
     """
-    documents = await _documents(session, questions)
+    documents = await question_documents(session, questions)
     results = []
     for n, question in enumerate(questions):
         document_id, company_id = documents[question.pdf_sha256]
@@ -455,7 +455,7 @@ def _hit_result(
     )
 
 
-async def _documents(
+async def question_documents(
     session: AsyncSession, questions: Sequence[Question]
 ) -> dict[str, tuple[int, int]]:
     """Each question's PDF hash -> its document's id and company id."""

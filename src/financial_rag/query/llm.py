@@ -13,6 +13,7 @@ def chat_model(settings: LlmSettings) -> ChatOpenAI:
         model=settings.model,
         temperature=settings.temperature,
         timeout=settings.timeout_seconds,
+        max_tokens=settings.answer_tokens,
         # The servers run locally and check no key, but the client needs one.
         api_key=SecretStr("unused"),
         # A failed answer shows at once instead of after up to three timeouts.

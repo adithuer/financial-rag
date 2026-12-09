@@ -46,6 +46,7 @@ class LlmSettings(BaseModel):
     model: str
     temperature: float
     context_tokens: int
+    answer_tokens: int
     timeout_seconds: float
 
 

@@ -1,0 +1,17 @@
+# The thinking model for step 20's answer evaluation, over conf/config.yaml
+# and a dataset's file:
+#   CONFIG_FILE=conf/config.yaml:conf/eval/finqa.yaml:conf/eval/llm-thinking.yaml uv run financial-rag eval answers
+# Results go to the model's own folder. The server's context must match
+# context_tokens: OLLAMA_CONTEXT_LENGTH=20480.
+
+llm:
+  # Thinks before every answer, also with the JSON schema; the reasoning comes
+  # back apart from the answer.
+  model: qwen3:4b-thinking-2507-q4_K_M
+  # Qwen's recommended setting for thinking, also Ollama's default.
+  temperature: 0.6
+  # Both raised by 12,288 tokens, so the sources keep the instruct model's
+  # room. On 10 FinQA dev questions (2026-12-08) the reasoning and answer took
+  # 1,562 to 5,692 tokens; 12,288 is twice the longest, rounded up.
+  context_tokens: 20480
+  answer_tokens: 12800

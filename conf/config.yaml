@@ -29,6 +29,9 @@ llm:
   # chunking.max_tokens with the rules and the answer; on the development
   # laptop's CPU, Ollama reads about 44 tokens per second.
   context_tokens: 8192
+  # Tokens of the context kept for the LLM's answer, a short JSON object; also
+  # the most it may write. A thinking model's reasoning counts here too.
+  answer_tokens: 512
   # How long to wait for one answer: a full prompt takes about 3 minutes to
   # read on the development laptop's CPU.
   timeout_seconds: 600

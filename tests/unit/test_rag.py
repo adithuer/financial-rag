@@ -7,7 +7,6 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from financial_rag.query.prompts import LlmAnswer, Source
 from financial_rag.query.rag import (
-    ANSWER_TOKENS,
     RagAnswer,
     answer_from_sources,
     fit_sources,
@@ -51,7 +50,13 @@ def test_a_supported_answer_passes_with_its_cited_sources() -> None:
     assert options["response_format"]["json_schema"]["schema"] == (
         LlmAnswer.model_json_schema()
     )
-    assert options["max_tokens"] == ANSWER_TOKENS
+
+
+def test_the_answers_main_number_is_passed_on_as_written() -> None:
+    answer, _ = ask(reply("Revenue was $5,829 million in 2019.", [1], number="$5,829"))
+
+    assert answer.kind == "answer"
+    assert answer.number == "$5,829"
 
 
 def test_a_calculation_fills_in_the_value_with_2_decimals() -> None:

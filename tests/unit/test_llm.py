@@ -74,6 +74,7 @@ def settings(url: str) -> LlmSettings:
         model="qwen3:4b",
         temperature=0,
         context_tokens=8192,
+        answer_tokens=512,
         timeout_seconds=600,
     )
 
@@ -90,6 +91,7 @@ def test_the_request_goes_to_chat_completions_with_the_settings(
     body = request["body"]
     assert body["model"] == "qwen3:4b"
     assert body["temperature"] == 0
+    assert body["max_completion_tokens"] == 512
     assert body["messages"] == [{"role": "user", "content": "Hi"}]
 
 

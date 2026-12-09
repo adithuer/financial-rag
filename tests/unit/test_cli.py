@@ -525,3 +525,51 @@ def test_worker_command_does_not_start_without_the_embeddings_service(
     assert result.stderr == "Embeddings service error: Connection refused\n"
     # Stopped before loading the models, which takes seconds.
     assert worker_calls == []
+
+
+def test_eval_answers_leaves_out_yes_no_questions_before_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # fake_question's answer "1" is a yes/no answer; 1.0 is a number.
+    questions = [
+        fake_question(n, "dev").model_copy(update={"answer": answer})
+        for n, answer in ((1, "1"), (2, "1.0"), (3, "-2.5"), (4, "7.0"))
+    ]
+    monkeypatch.setattr(cli, "load_t2_questions", lambda root, name: questions)
+    monkeypatch.setattr(cli, "load_t2_contexts", lambda root, name, split: {})
+    asked: list[tuple[str, list[str], list[str]]] = []
+
+    async def fake_evaluate(settings: Settings, run: Any, *args: Any) -> None:
+        chosen, left_out, _, folder = args[2:6]
+        asked.append((run.name, [q.id for q in chosen], left_out))
+        # As the real run does when it starts.
+        folder.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(cli, "_evaluate_answers", fake_evaluate)
+    result = runner.invoke(
+        cli.app,
+        ["eval", "answers", "finqa", "--run", "closed-book", "--limit", "2"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert asked == [("closed-book", ["finqa_dev_2", "finqa_dev_3"], ["finqa_dev_1"])]
+    assert result.stdout.endswith(
+        "Results: .data/eval/finqa/answers_dev/qwen3-4b-instruct-2507-q4_K_M\n"
+        "Report: .data/eval/answers_dev.md\n"
+    )
+
+
+def test_eval_answers_report_writes_the_report_without_runs() -> None:
+    result = runner.invoke(cli.app, ["eval", "answers-report"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "Report: .data/eval/answers_dev.md\n"
+    report = Path(".data/eval/answers_dev.md").read_text(encoding="utf-8")
+    assert report.startswith("# Answer evaluation: dev")
+
+
+def test_eval_answers_stops_at_an_unknown_run() -> None:
+    result = runner.invoke(cli.app, ["eval", "answers", "finqa", "--run", "rag"])
+
+    assert result.exit_code == 1
+    assert result.stderr.startswith("No such run: rag. Runs: closed-book, ")

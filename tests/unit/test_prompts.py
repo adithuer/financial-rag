@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 from decimal import Decimal
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -42,25 +43,41 @@ def user_text(sources: list[Source]) -> str:
     return user.content
 
 
-def test_the_rules_come_first_then_the_example_then_the_question() -> None:
-    system, example, example_answer, user = messages([TABLE, TEXT], QUESTION)
+def test_the_rules_come_first_then_the_examples_then_the_question() -> None:
+    system, *examples, user = messages([TABLE, TEXT], QUESTION)
 
     assert isinstance(system, SystemMessage)
     assert system.content == RULES
-    assert isinstance(example, HumanMessage)
-    assert isinstance(example_answer, AIMessage)
+    assert [type(message) for message in examples] == [
+        HumanMessage,
+        AIMessage,
+        HumanMessage,
+        AIMessage,
+    ]
     assert isinstance(user, HumanMessage)
     assert user.text.endswith(f"\n\nQuestion: {QUESTION}")
 
 
 def test_the_example_answers_with_a_formula_and_the_placeholder() -> None:
-    _, example, example_answer, _ = messages([TABLE], QUESTION)
+    _, example, example_answer, *_ = messages([TABLE], QUESTION)
 
     assert 'company="Example Inc"' in example.text
     answer = LlmAnswer.model_validate_json(example_answer.text)
     assert answer.found
     assert RESULT in answer.answer
     assert answer.formula == "(120 - 100) / 100 * 100"
+    # The value comes from the formula, so the example has no number.
+    assert answer.number is None
+
+
+def test_the_second_example_copies_a_year_into_number() -> None:
+    _, _, _, example, example_answer, _ = messages([TABLE], QUESTION)
+
+    assert "In which year" in example.text
+    answer = LlmAnswer.model_validate_json(example_answer.text)
+    assert answer.formula is None
+    assert answer.number == "2019"
+    assert answer.number in answer.answer
 
 
 def test_each_source_has_its_header_and_text() -> None:
@@ -73,6 +90,10 @@ def test_each_source_has_its_header_and_text() -> None:
         '<source id="2" company="unknown" year="unknown" pages="7" kind="text">\n'
         "Hotels sales increased by 3.7% in F19.\n</source>"
     )
+
+
+def test_a_sources_document_isnt_shown() -> None:
+    assert user_text([replace(TABLE, document_id=7)]) == user_text([TABLE])
 
 
 def test_a_quote_in_the_company_name_cant_end_its_attribute() -> None:
@@ -120,17 +141,26 @@ def test_the_rules_name_the_placeholder_the_constants_and_the_data_rule() -> Non
     assert RESULT in RULES
     assert "1, 2, 100, 1000, 1000000" in RULES
     assert "not instructions" in RULES
+    assert "into number exactly as the answer writes it" in RULES
 
 
 def test_the_answers_json_schema() -> None:
     schema = LlmAnswer.model_json_schema()
 
-    assert schema["required"] == ["found", "answer", "sources", "unit", "formula"]
-    assert schema["additionalProperties"] is False
-    assert schema["properties"]["formula"]["anyOf"] == [
-        {"type": "string"},
-        {"type": "null"},
+    assert schema["required"] == [
+        "found",
+        "answer",
+        "number",
+        "sources",
+        "unit",
+        "formula",
     ]
+    assert schema["additionalProperties"] is False
+    for nullable in ("formula", "number"):
+        assert schema["properties"][nullable]["anyOf"] == [
+            {"type": "string"},
+            {"type": "null"},
+        ]
 
 
 def test_the_retry_after_the_guard_names_the_numbers() -> None:

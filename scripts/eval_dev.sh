@@ -21,3 +21,8 @@ uv run python scripts/eval_retrieval.py --split dev --datasets financebench \
 # or 50 candidates.
 uv run python scripts/eval_retrieval.py --split dev \
   --run reranker --run reranker-no-filter --run reranker-50
+
+# Numeric answers (step 20): six ways of giving the LLM its sources, with the
+# instruct, the larger and the thinking model (the thinking model on search
+# only).
+uv run python scripts/eval_answers.py --split dev

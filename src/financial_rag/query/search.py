@@ -74,6 +74,7 @@ async def search(
     settings: RetrievalSettings,
     question: str,
     company_ids: Sequence[int],
+    excluded_documents: Collection[int] = (),
 ) -> list[list[Hit]]:
     """The best chunks for the question: one list per company, best first.
 
@@ -89,8 +90,10 @@ async def search(
     With `settings.reranker`, the reranker puts the first
     `settings.rerank_candidates` in its own order before the cut to
     `settings.results`; it reads the whole question and each candidate's own
-    text, so a table's part or row, not the whole table. `tei` and `reranker`
-    have the two services' URLs as their base URLs.
+    text, so a table's part or row, not the whole table. Chunks of
+    `excluded_documents` are never found, as if they weren't indexed (step 20
+    hides a question's PDF with it). `tei` and `reranker` have the two
+    services' URLs as their base URLs.
     """
     keys = await company_keys(session, company_ids)
 
@@ -115,11 +118,18 @@ async def search(
                     company_id,
                     settings.candidates,
                     settings.keyword_ranking,
+                    excluded_documents,
                 )
             )
         if vector is not None:
             rankings.append(
-                await vector_search(session, vector, company_id, settings.candidates)
+                await vector_search(
+                    session,
+                    vector,
+                    company_id,
+                    settings.candidates,
+                    excluded_documents,
+                )
             )
         hits = await _hits(session, rrf(rankings, settings.rrf_k))
         if settings.whole_tables:
@@ -326,20 +336,28 @@ async def keyword_search(
     company_id: int | None,
     limit: int,
     ranking: KeywordRanking,
+    excluded_documents: Collection[int] = (),
 ) -> list[int]:
     """Ids of the chunks that best match the words, best first, ranked by BM25
     or ts_rank_cd.
 
     A chunk needs at least one of the words, not all of them. Without
-    company_id, all companies' chunks take part.
+    company_id, all companies' chunks take part; chunks of excluded_documents
+    never do.
     """
     if ranking == "ts_rank_cd":
-        return await _ts_rank_cd_search(session, words, company_id, limit)
-    return await _bm25_search(session, words, company_id, limit)
+        return await _ts_rank_cd_search(
+            session, words, company_id, limit, excluded_documents
+        )
+    return await _bm25_search(session, words, company_id, limit, excluded_documents)
 
 
 async def _bm25_search(
-    session: AsyncSession, words: str, company_id: int | None, limit: int
+    session: AsyncSession,
+    words: str,
+    company_id: int | None,
+    limit: int,
+    excluded_documents: Collection[int],
 ) -> list[int]:
     """BM25 from pg_textsearch, with word statistics over all searchable chunks.
 
@@ -355,7 +373,7 @@ async def _bm25_search(
     ranked = (
         select(Chunk.id, score)
         .join(Document, Document.id == Chunk.document_id)
-        .where(*_filter(company_id))
+        .where(*_filter(company_id, excluded_documents))
         .order_by(score)
         .limit(limit)
         .subquery()
@@ -369,7 +387,11 @@ async def _bm25_search(
 
 
 async def _ts_rank_cd_search(
-    session: AsyncSession, words: str, company_id: int | None, limit: int
+    session: AsyncSession,
+    words: str,
+    company_id: int | None,
+    limit: int,
+    excluded_documents: Collection[int],
 ) -> list[int]:
     """Postgres's own ranking, ts_rank_cd: how many of the words a chunk has and
     how close together they are, without statistics over other chunks.
@@ -389,7 +411,7 @@ async def _ts_rank_cd_search(
     ids = await session.scalars(
         select(Chunk.id)
         .join(Document, Document.id == Chunk.document_id)
-        .where(*_filter(company_id), document.bool_op("@@")(query))
+        .where(*_filter(company_id, excluded_documents), document.bool_op("@@")(query))
         .order_by(func.ts_rank_cd(document, query).desc(), Chunk.id)
         .limit(limit)
     )
@@ -401,24 +423,29 @@ async def vector_search(
     vector: Sequence[float],
     company_id: int | None,
     limit: int,
+    excluded_documents: Collection[int] = (),
 ) -> list[int]:
     """Ids of the chunks closest to the vector by cosine distance, best first.
 
     Exact: there is no vector index, so every chunk the filter leaves is
-    compared. Without company_id, all companies' chunks take part.
+    compared. Without company_id, all companies' chunks take part; chunks of
+    excluded_documents never do.
     """
     ids = await session.scalars(
         select(Chunk.id)
         .join(Document, Document.id == Chunk.document_id)
-        .where(*_filter(company_id))
+        .where(*_filter(company_id, excluded_documents))
         .order_by(Chunk.embedding.cosine_distance(vector), Chunk.id)
         .limit(limit)
     )
     return list(ids)
 
 
-def _filter(company_id: int | None) -> list[ColumnExpressionArgument[bool]]:
-    """Searchable chunks of processed documents, of the company if one is given.
+def _filter(
+    company_id: int | None, excluded_documents: Collection[int]
+) -> list[ColumnExpressionArgument[bool]]:
+    """Searchable chunks of processed documents, of the company if one is given,
+    without those of excluded_documents.
 
     `searchable` as it is written in the BM25 index's WHERE, so Postgres sees
     that the index covers the query.
@@ -429,4 +456,6 @@ def _filter(company_id: int | None) -> list[ColumnExpressionArgument[bool]]:
     ]
     if company_id is not None:
         conditions.append(Chunk.company_id == company_id)
+    if excluded_documents:
+        conditions.append(Chunk.document_id.not_in(excluded_documents))
     return conditions
