@@ -426,6 +426,7 @@ The report stops if an entry has an unknown field or label, a `supported` label 
 - **Results per run by judge:** numbers right by the strict score, text judged correct and supported, the overall share of questions answered right, and the reranker's change with the questions it made better and worse.
 - **A request without a verdict counts as `incorrect` or `unsupported`,** in kappa and in the results, and is counted apart.
 - **No rule chooses the judge.** With one labeller, how well two people agree is unknown, and with 50 labels kappa is uncertain by roughly ±0.2. The choice goes into `decisions.md`.
+- **Test has no labels.** Judges are checked on dev only, and `eval judge-labels` draws from dev only. On test, the chosen judge scores the text answers once, and `eval judge-report --split test` shows only the answers per run, the judge jobs and the results per run by judge.
 
 ### On a DGX Spark
 
@@ -435,7 +436,7 @@ After `scripts/eval_answers.py`, in `tmux`:
 uv run python scripts/eval_judge.py            # --dry-run prints the commands
 ```
 
-For each judge, Ollama is restarted with the judge and 16,384 tokens, as for the answers; then `eval judge-export` writes the judge's job to `.data/eval/financebench/answers_<split>/<answer model>/judge-<judge>/`, and `jobs run` runs it, with the revision from `ollama list`, the precision from `ollama show` and the GPU from `nvidia-smi`. An exported job isn't exported again and a finished one doesn't run again; a job stopped while running runs anew. At the end, Ollama goes back to `conf/config.yaml`'s model and context, `eval judge-report` writes the report (without labels yet), and `.data/eval/judge-<split>-<host>-<time>.tar.gz` holds the report, the jobs and the logs. `--judge gpt-oss` runs only one judge.
+For each judge, Ollama is restarted with the judge and 16,384 tokens, as for the answers; then `eval judge-export` writes the judge's job to `.data/eval/financebench/answers_<split>/<answer model>/judge-<judge>/`, and `jobs run` runs it, with the revision from `ollama list`, the precision from `ollama show` and the GPU from `nvidia-smi`. An exported job isn't exported again and a finished one doesn't run again; a job stopped while running runs anew. At the end, Ollama goes back to `conf/config.yaml`'s model and context, `eval judge-report` writes the report (without labels yet), and `.data/eval/judge-<split>-<host>-<time>.tar.gz` holds the report, the jobs and the logs. `--judge gpt-oss` runs only one judge; on test, only the judge chosen on dev runs, `--split test --judge <chosen>`.
 
 ### Smoke run on the laptop
 

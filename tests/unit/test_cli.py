@@ -781,3 +781,10 @@ def test_eval_judge_report_stops_at_a_faulty_labelling_file(
     assert result.exit_code == 1
     assert result.stderr.startswith("Report not written: ")
     assert not Path(".data/eval/judge_dev.md").exists()
+
+
+def test_eval_judge_labels_draws_from_dev_only() -> None:
+    result = runner.invoke(cli.app, ["eval", "judge-labels", "--split", "test"])
+
+    assert result.exit_code == 2
+    assert "No such option: --split" in result.output

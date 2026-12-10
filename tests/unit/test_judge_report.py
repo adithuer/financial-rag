@@ -277,3 +277,14 @@ def test_a_judge_job_not_yet_run_is_listed(tmp_path: Path) -> None:
     assert [(j.judge, j.run) for j in jobs] == [("gpt-oss:20b", None)]
     report = judge_report("dev", "qwen3", RUNS, jobs, None)
     assert "| `gpt-oss:20b` | not run | | | | | |" in report
+
+
+def test_on_test_the_results_appear_without_labels_or_kappa() -> None:
+    report = judge_report("test", "qwen3", RUNS, [every_verdict()], None)
+
+    assert report.startswith("# Judge evaluation: FinanceBench, test\n")
+    assert "Judges are checked against labels on dev only; test has none." in report
+    assert "\n## Results per run by judge\n" in report
+    assert "| search | 1 of 2 | 1 of 2 | 1 of 2 | 40.0% (" in report
+    for left_out in ("## Labels", "Kappa", "No labelling file yet."):
+        assert left_out not in report

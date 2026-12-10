@@ -258,8 +258,9 @@ def judge_report(
     jobs: Sequence[JudgeJob],
     entries: Sequence[LabelEntry] | None,
 ) -> str:
-    """The report in Markdown. entries is None without a labelling file;
-    judges' scores appear only if every entry is labelled."""
+    """The report in Markdown. entries is None without a labelling file. On
+    dev, judges' scores appear only if every entry is labelled; on test, which
+    has no labels, the results per run by judge appear without them."""
     lines = [
         f"# Judge evaluation: FinanceBench, {split}",
         "",
@@ -304,6 +305,14 @@ def judge_report(
                 f"| {job.run.precision} | {job.run.gpu} | {len(job.judged)} "
                 f"| {missing} |"
             )
+    run_jobs = [job for job in jobs if job.run]
+    if split == "test":
+        lines += [
+            "",
+            "Judges are checked against labels on dev only; test has none.",
+            *_results(runs, run_jobs),
+        ]
+        return "\n".join(lines) + "\n"
     lines += ["", "## Labels", ""]
     complete = entries is not None and labels_complete(entries)
     if entries is None:
@@ -322,16 +331,16 @@ def judge_report(
         )
     else:
         assert entries is not None
-        lines += _labelled(entries, runs, [job for job in jobs if job.run])
+        lines += [*_agreement(entries, runs, run_jobs), *_results(runs, run_jobs)]
     return "\n".join(lines) + "\n"
 
 
-def _labelled(
+def _agreement(
     entries: Sequence[LabelEntry],
     runs: Mapping[str, LoadedAnswerRun],
     jobs: Sequence[JudgeJob],
 ) -> list[str]:
-    """The sections that show judges' scores."""
+    """The label counts and each judge against the labels."""
     companies = {
         f"{name}/{result.id}": result.company
         for name, run in runs.items()
@@ -377,7 +386,14 @@ def _labelled(
             for label in LABELS[rule]:
                 cells = " | ".join(str(a.matrix.get((label, c), 0)) for c in columns)
                 lines.append(f"| {label} | {cells} |")
-    lines += ["", "## Results per run by judge", ""]
+    return lines
+
+
+def _results(
+    runs: Mapping[str, LoadedAnswerRun], jobs: Sequence[JudgeJob]
+) -> list[str]:
+    """Each judge's results per run, and the reranker's change."""
+    lines = ["", "## Results per run by judge", ""]
     lines.append(
         "Overall: questions answered right, numbers by the strict score and text "
         "by the judge, with intervals that draw whole companies."

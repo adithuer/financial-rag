@@ -930,14 +930,13 @@ def _write_answers_report(settings: Settings, split: str) -> None:
 
 
 @eval_app.command("judge-labels")
-def eval_judge_labels(
-    ctx: typer.Context,
-    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
-) -> None:
-    """Draw the FinanceBench text answers to label by hand from the configured
-    model's finished runs; writes eval_root/financebench/judge_labels_<split>.yaml,
-    never over an existing one."""
+def eval_judge_labels(ctx: typer.Context) -> None:
+    """Draw the FinanceBench dev text answers to label by hand from the
+    configured model's finished runs; writes
+    eval_root/financebench/judge_labels_dev.yaml, never over an existing one.
+    Test has no labels: judges are checked on dev only."""
     settings: Settings = ctx.obj
+    split = "dev"
     model = model_folder(settings.llm.model)
     runs, questions = _financebench_runs(settings, split)
     entries, pool = draw_labels(
