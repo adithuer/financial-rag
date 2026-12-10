@@ -52,7 +52,7 @@ from financial_rag.query.search import Hit, search, whole_table
 Way = Literal["closed-book", "dataset-text", "parsed-text", "search", "hidden-pdf"]
 SEARCH_WAYS = frozenset({"search", "hidden-pdf"})
 
-# T²-RAGBench's numeric questions; FinanceBench's text answers are step 21's.
+# T²-RAGBench's numeric questions; FinanceBench's runs are FINANCEBENCH_RUNS.
 ANSWER_DATASETS = ("finqa", "tatdqa")
 
 
@@ -80,13 +80,22 @@ ANSWER_RUNS = (
     AnswerRun("hidden-pdf", "hidden-pdf", {}, None),
 )
 
+# FinanceBench's runs: without documents, and search with the reranker off and
+# on. Its numeric answers are scored by code, its text answers by a judge.
+FINANCEBENCH_RUNS = (
+    AnswerRun("closed-book", "closed-book", {}, None),
+    AnswerRun("search", "search", {"reranker": False}, None),
+    AnswerRun("search-reranker", "search", {"reranker": True}, "search"),
+)
+
 # What a question's answer was: fixed RAG's kinds, or an error of this
 # question alone (a reply that isn't valid JSON, a prompt the server rejects
 # as too long).
 AnswerKind = Literal["answer", "not_found", "sources_only", "ask_company", "error"]
 # What was scored: the formula's value, the answer's number, nothing readable
-# in an answer, or no answer at all.
-Scored = Literal["formula", "number", "no number", "no answer"]
+# in an answer, or no answer at all; "text": an answer to a question whose
+# expected answer is text, left to the judge, with both scores false.
+Scored = Literal["formula", "number", "no number", "no answer", "text"]
 
 
 class GivenSource(BaseModel):
@@ -192,6 +201,21 @@ def expected_number(answer: str) -> Decimal | None:
     except InvalidOperation:
         return None
     return number if number.is_finite() else None
+
+
+def expected_value(question: Question) -> Decimal | None:
+    """The question's expected answer as a number: financebench_number for
+    FinanceBench, otherwise expected_number."""
+    if question.dataset != "financebench":
+        return expected_number(question.answer)
+    return financebench_number(question.answer)
+
+
+def financebench_number(answer: str) -> Decimal | None:
+    """A FinanceBench answer that is exactly one number, such as "$11588.00"
+    or "1.9%", as a number; None for a text answer."""
+    parsed = parse_number(answer)
+    return parsed.value if parsed else None
 
 
 def number_match(predicted: Decimal, expected: Decimal) -> bool:
@@ -453,13 +477,19 @@ async def evaluate_answers(
     to `done` as soon as it is scored.
 
     `settings.retrieval` already holds the run's changes; `contexts` holds the
-    dataset's text of each question's PDF, for dataset-text. Raises ValueError
-    before the first question if a question has no expected number or its
-    PDF isn't a document with a company in this database.
+    dataset's text of each question's PDF, for dataset-text. An answer to a
+    FinanceBench question without an expected number is scored as "text".
+    Raises ValueError before the first question if a FinQA or TAT-DQA
+    question has no expected number or a question's PDF isn't a document with
+    a company in this database.
     """
     documents = await question_documents(session, questions)
-    expected = {q.id: expected_number(q.answer) for q in questions}
-    unscorable = [id_ for id_, number in expected.items() if number is None]
+    expected = {q.id: expected_value(q) for q in questions}
+    unscorable = [
+        q.id
+        for q in questions
+        if expected[q.id] is None and q.dataset != "financebench"
+    ]
     if unscorable:
         raise ValueError(f"No expected number: {', '.join(unscorable)}")
     for question in questions:
@@ -485,8 +515,11 @@ async def evaluate_answers(
             continue
         seconds = time.perf_counter() - start
         number = expected[question.id]
-        assert number is not None
-        scored, strict, matched = score(answer, number)
+        if number is None:
+            scored = "text" if answer.kind == "answer" else "no answer"
+            strict = matched = False
+        else:
+            scored, strict, matched = score(answer, number)
         sources = await _given_sources(session, given, answer)
         done(
             AnswerResult(

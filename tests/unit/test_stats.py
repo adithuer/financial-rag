@@ -4,7 +4,13 @@ import random
 
 import pytest
 
-from financial_rag.evaluation.stats import Interval, interval, percentile
+from financial_rag.evaluation.stats import (
+    Interval,
+    cohen_kappa,
+    interval,
+    kappa_interval,
+    percentile,
+)
 
 COMPANIES = ["a"] * 10 + ["b"] * 10
 
@@ -63,3 +69,67 @@ def test_values_and_companies_must_pair_up() -> None:
 )
 def test_percentile(values: list[float], p: int, expected: float) -> None:
     assert percentile(values, p) == pytest.approx(expected)
+
+
+def table(yes_yes: int, yes_no: int, no_yes: int, no_no: int) -> list[tuple[str, str]]:
+    """Pairs of two raters' labels from a 2 x 2 table."""
+    return (
+        [("yes", "yes")] * yes_yes
+        + [("yes", "no")] * yes_no
+        + [("no", "yes")] * no_yes
+        + [("no", "no")] * no_no
+    )
+
+
+def test_kappa_of_the_textbook_table() -> None:
+    # Observed agreement 0.7; by chance 0.5 x 0.6 + 0.5 x 0.4 = 0.5.
+    assert cohen_kappa(table(20, 5, 10, 15)) == pytest.approx(0.4)
+
+
+def test_kappa_is_one_for_full_agreement() -> None:
+    assert cohen_kappa(table(10, 0, 0, 10)) == 1.0
+
+
+def test_kappa_is_zero_for_agreement_by_chance_only() -> None:
+    # Each rater says yes half the time, independently of the other.
+    assert cohen_kappa(table(5, 5, 5, 5)) == 0.0
+
+
+def test_kappa_is_below_zero_for_less_than_chance() -> None:
+    assert cohen_kappa(table(0, 10, 10, 0)) == -1.0
+
+
+def test_kappa_is_undefined_with_one_label_only() -> None:
+    assert cohen_kappa(table(10, 0, 0, 0)) is None
+    assert cohen_kappa([]) is None
+
+
+def test_the_kappa_interval_draws_whole_companies_and_is_fixed() -> None:
+    pairs = table(20, 5, 10, 15)
+    companies = [f"c{n % 8}" for n in range(len(pairs))]
+
+    found, skipped = kappa_interval(pairs, companies)
+    again, _ = kappa_interval(pairs, companies)
+
+    assert found == again
+    assert found is not None
+    assert found.mean == pytest.approx(0.4)
+    assert found.low < 0.4 < found.high
+    assert skipped == 0
+
+
+def test_a_resample_with_one_label_is_skipped() -> None:
+    # Company a holds all of one rater's "no": a resample without a has
+    # only "yes" from that rater, so its kappa is undefined.
+    pairs = [("yes", "yes"), ("yes", "yes"), ("no", "no"), ("yes", "yes")]
+
+    found, skipped = kappa_interval(pairs, ["b", "b", "a", "c"], resamples=1_000)
+
+    assert found is not None
+    assert found.mean == 1.0
+    # A resample misses a with probability (2/3)^3, about 30%.
+    assert 200 < skipped < 400
+
+
+def test_no_kappa_interval_without_kappa() -> None:
+    assert kappa_interval(table(4, 0, 0, 0), ["a", "b", "c", "d"]) == (None, 0)

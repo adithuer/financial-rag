@@ -4,13 +4,15 @@ A job is a folder with four files:
 - input.jsonl: one request per line in OpenAI's batch format, which
   `vllm run-batch` reads as well
 - job.json: what was asked for, with the SHA-256 of input.jsonl
-- results.jsonl: one line per request in OpenAI's batch output format
+- results.jsonl: one line per request in OpenAI's batch output format; our
+  run adds each request's seconds, which other readers ignore
 - run.json: how the job ran: model and revision, precision, settings, the
   SHA-256 of its input and the GPU
 """
 
 import hashlib
 import json
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -109,16 +111,19 @@ def run_job(
     """Send each request to an OpenAI-compatible server; write the results.
 
     A request the server rejects becomes an error line, as in `vllm run-batch`.
-    run.json is written last, so it only exists for a finished run.
+    Requests go one after the other, and each line records the request's
+    seconds. run.json is written last, so it only exists for a finished run.
     """
     job = JobInfo.model_validate_json((folder / JOB).read_text(encoding="utf-8"))
     content = (folder / INPUT).read_bytes()
     lines, model = [], job.model
     for number, line in enumerate(content.decode("utf-8").splitlines()):
         request = json.loads(line)
+        start = time.perf_counter()
         response = client.post(
             base_url.rstrip("/") + request["url"], json=request["body"]
         )
+        seconds = time.perf_counter() - start
         body = response.json() if response.is_success else None
         if body is not None:
             model = body.get("model", model)
@@ -134,6 +139,7 @@ def run_job(
                 "body": body,
             },
             "error": error,
+            "seconds": seconds,
         }
         lines.append(json.dumps(output) + "\n")
     (folder / RESULTS).write_text("".join(lines), encoding="utf-8")
@@ -149,11 +155,14 @@ def run_job(
     return run
 
 
-def import_results(folder: Path) -> tuple[RunInfo, dict[str, Any]]:
+def import_results(
+    folder: Path, failed_allowed: bool = False
+) -> tuple[RunInfo, dict[str, Any]]:
     """The run and each custom_id's response body, if they match the export.
 
     Raises if the input changed since the export, the run belongs to another
-    input, or a request is missing, appears twice, is unknown or failed.
+    input, or a request is missing, appears twice, is unknown or, unless
+    failed_allowed, failed; with it, a failed request's body is None.
     Lines may come in any order: OpenAI's own batch service reorders them.
     """
     job = JobInfo.model_validate_json((folder / JOB).read_text(encoding="utf-8"))
@@ -180,14 +189,27 @@ def import_results(folder: Path) -> tuple[RunInfo, dict[str, Any]]:
             or response["status_code"] != 200
         ):
             failed.append(custom_id)
-        results[custom_id] = response["body"] if response else None
+            results[custom_id] = None
+            continue
+        results[custom_id] = response["body"]
     problems = {
         "missing": [c for c in expected if c not in results],
         "twice": twice,
         "unknown": [c for c in results if c not in set(expected)],
-        "failed": failed,
+        "failed": [] if failed_allowed else failed,
     }
     found = [f"{name}: {', '.join(ids)}" for name, ids in problems.items() if ids]
     if found:
         raise ValueError(f"Results in {folder} rejected; " + "; ".join(found))
     return run, results
+
+
+def request_seconds(folder: Path) -> dict[str, float]:
+    """Each request's seconds, as our run records them; none for results
+    written by another tool, such as `vllm run-batch`."""
+    seconds = {}
+    for line in (folder / RESULTS).read_text(encoding="utf-8").splitlines():
+        output = json.loads(line)
+        if "seconds" in output:
+            seconds[output["custom_id"]] = float(output["seconds"])
+    return seconds

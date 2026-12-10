@@ -190,8 +190,13 @@ def source_block(source: Source) -> str:
         f'{name}="{html.escape(value, quote=True)}"'
         for name, value in attributes.items()
     )
-    text = _TAG.sub(r"&lt;\1", source.text)
-    return f"<source {header}>\n{text}\n</source>"
+    return f"<source {header}>\n{mask_source_tags(source.text)}\n</source>"
+
+
+def mask_source_tags(text: str) -> str:
+    """The text with every <source and </source, in any case, made harmless,
+    so it can't open or close a source block."""
+    return _TAG.sub(r"&lt;\1", text)
 
 
 def retry_unsupported(numbers: Sequence[Decimal]) -> HumanMessage:

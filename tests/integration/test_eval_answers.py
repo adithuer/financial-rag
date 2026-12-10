@@ -16,6 +16,7 @@ from financial_rag.config import RetrievalSettings, Settings
 from financial_rag.db.models import Chunk, Document
 from financial_rag.evaluation.answers import (
     ANSWER_RUNS,
+    FINANCEBENCH_RUNS,
     AnswerResult,
     AnswerRun,
     evaluate_answers,
@@ -282,3 +283,24 @@ def test_a_question_without_an_expected_number_stops_before_the_first(
 
     with pytest.raises(ValueError, match="No expected number: finqa_dev_1"):
         answer(settings, RUNS["closed-book"], [yes_no], FakeModel(replies=[]))
+
+
+def test_a_financebench_text_answer_is_left_to_the_judge(
+    reports: tuple[Settings, str],
+) -> None:
+    settings, sha256 = reports
+    text_question = question(sha256, "financebench_id_1").model_copy(
+        update={"dataset": "financebench", "answer": "Revenue grew in 2019."}
+    )
+    model = FakeModel(replies=[reply("Revenue grew to 5,829.", [1], number="5,829")])
+    run = {each.name: each for each in FINANCEBENCH_RUNS}["search"]
+
+    [result] = answer(settings, run, [text_question], model)
+
+    assert (result.kind, result.scored, result.strict, result.number_match) == (
+        "answer",
+        "text",
+        False,
+        False,
+    )
+    assert result.sources[0].text == PDF_TEXT

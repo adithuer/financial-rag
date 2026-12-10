@@ -332,6 +332,8 @@ uv run financial-rag worker --until-done                     # returns when no j
 
 Results go to `.data/eval/<dataset>/answers_<split>/<model>/<run>.jsonl` and `.json`; the report, `.data/eval/answers_<split>.md`, covers every dataset's and model's runs so far, and `financial-rag eval answers-report` rewrites it without answering anything.
 
+`financial-rag eval answers financebench` answers FinanceBench's questions in three runs, `closed-book`, `search` and `search-reranker`, with the instruct model only. An expected answer that is exactly one number (25 of 70 dev questions) gets the same two scores; the text answers go to the judges (see [Judge evaluation](#judge-evaluation)). Step 20's report covers FinQA and TAT-DQA only.
+
 ### Models
 
 | Name | Model | Config over the dataset's | Runs |
@@ -368,6 +370,92 @@ uv run python scripts/eval_answers.py --smoke 1 --model thinking --run dataset-t
 ```
 
 Without `--model`, it runs every model; the larger one doesn't fit in the laptop's memory. As the retrieval smoke run: the scorable questions with the smallest PDFs, a throwaway Postgres, everything in `.data/smoke/`, no GPU checks. Ollama is restarted without `compose.gpu.yaml`, so it runs on the CPU; `GPU=1 make up` puts it back on the GPU. With only the smoke copy's PDFs, `hidden-pdf` has few or no other PDFs of the company to search. The numbers mean nothing; the run shows that the steps work together.
+
+## Judge evaluation
+
+Local LLM judges score FinanceBench's text answers, and your own labels show how far each judge can be trusted. Each judge applies two rules, each with two verdicts:
+
+| Rule | The judge sees | Verdicts |
+| --- | --- | --- |
+| `correct` | the question, the expected answer and the system's answer | `correct`, `incorrect` |
+| `supported` | the question, the answer with its formula, and the sources it cites; search runs only | `supported`, `unsupported` |
+
+"Not found", sources only and errors are failures to answer, counted by code and never judged. Numbers are scored by code, as in the answer evaluation.
+
+| Judge | `--judge` | Precision |
+| --- | --- | --- |
+| `gpt-oss:20b` | `gpt-oss` | MXFP4 |
+| `qwen3:4b-instruct-2507-q4_K_M`, the answers' own model, as a baseline | `instruct` | Q4_K_M |
+
+Both get temperature 0 and at most 4,096 tokens, gpt-oss's reasoning included, at its default reasoning effort. Ollama needs 16,384 tokens of context for them, because a `supported` request holds up to about 7,000 tokens of cited sources.
+
+### The order
+
+1. **On the Spark:** `scripts/eval_answers.py` answers FinanceBench with the other datasets, then `scripts/eval_judge.py` runs each judge (both are in `scripts/eval_dev.sh`). Bring back both archives and unpack them in the laptop's `.data/eval/`.
+2. **On the laptop:** `uv run financial-rag eval judge-labels` draws 50 text answers into `.data/eval/financebench/judge_labels_dev.yaml`. It never replaces an existing file, so keep a copy of yours.
+3. **Label every entry** before looking at any judge's verdicts: `correct` for every entry, `supported` for entries with sources. The file's header gives the method of the draw and the same definitions the judges get.
+4. **`uv run financial-rag eval judge-report`** writes `.data/eval/judge_dev.md`.
+
+### The labelling file
+
+The draw takes the text answers of the three runs, each answer that a later run repeats (same question, text, unit, formula and cited sources) once, then `random.Random(20261209).sample()` takes 50, written in the drawn order. An entry:
+
+```yaml
+- key: search/financebench_id_00799
+  question: ...
+  expected: ...
+  answer: ...
+  unit: ''
+  formula: null
+  sources:          # only the cited ones; none for closed-book
+  - id: 1
+    file: financebench/pdfs/AMCOR_2023_10K.pdf
+    text: |-
+      ...
+  correct: null     # correct or incorrect
+  supported: null   # supported or unsupported; search runs only
+  note: ''
+```
+
+The report stops if an entry has an unknown field or label, a `supported` label without sources, or an answer that isn't in its run's results as labelled any more.
+
+### The report
+
+- **Answers per run,** the judge jobs (model, revision, precision, GPU, requests without a verdict) and how many entries are labelled.
+- **Judges' scores only once every entry is labelled.** Then, for each judge and rule: Cohen's kappa against your labels with a 95% interval that draws whole companies, the share of agreement, the confusion matrix, requests without a verdict, and seconds per request (p50/p95).
+- **Results per run by judge:** numbers right by the strict score, text judged correct and supported, the overall share of questions answered right, and the reranker's change with the questions it made better and worse.
+- **A request without a verdict counts as `incorrect` or `unsupported`,** in kappa and in the results, and is counted apart.
+- **No rule chooses the judge.** With one labeller, how well two people agree is unknown, and with 50 labels kappa is uncertain by roughly ±0.2. The choice goes into `decisions.md`.
+
+### On a DGX Spark
+
+After `scripts/eval_answers.py`, in `tmux`:
+
+```bash
+uv run python scripts/eval_judge.py            # --dry-run prints the commands
+```
+
+For each judge, Ollama is restarted with the judge and 16,384 tokens, as for the answers; then `eval judge-export` writes the judge's job to `.data/eval/financebench/answers_<split>/<answer model>/judge-<judge>/`, and `jobs run` runs it, with the revision from `ollama list`, the precision from `ollama show` and the GPU from `nvidia-smi`. An exported job isn't exported again and a finished one doesn't run again; a job stopped while running runs anew. At the end, Ollama goes back to `conf/config.yaml`'s model and context, `eval judge-report` writes the report (without labels yet), and `.data/eval/judge-<split>-<host>-<time>.tar.gz` holds the report, the jobs and the logs. `--judge gpt-oss` runs only one judge.
+
+### Smoke run on the laptop
+
+```bash
+uv run python scripts/eval_answers.py --smoke 1 --model instruct
+uv run python scripts/eval_judge.py --smoke --judge instruct
+```
+
+The answers' smoke run picks FinanceBench's text question with the smallest PDF; the judges then run on the CPU on its answers in `.data/smoke/`.
+
+### By hand
+
+```bash
+CONFIG_FILE=conf/config.yaml:conf/eval/financebench.yaml uv run financial-rag eval judge-export --judge gpt-oss:20b
+uv run financial-rag jobs run .data/eval/financebench/answers_dev/qwen3-4b-instruct-2507-q4_K_M/judge-gpt-oss-20b \
+  --base-url http://localhost:11434 --model-revision f38aa0c53da5 --precision MXFP4 --gpu none
+CONFIG_FILE=conf/config.yaml:conf/eval/financebench.yaml uv run financial-rag eval judge-report
+```
+
+`jobs run` records each request's seconds next to its result.
 
 ## Jobs on a GPU cluster
 

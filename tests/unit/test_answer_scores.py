@@ -6,11 +6,13 @@ import pytest
 
 from financial_rag.evaluation.answers import (
     expected_number,
+    expected_value,
     number_match,
     scale,
     score,
     strict_match,
 )
+from financial_rag.evaluation.benchmarks import Question
 from financial_rag.query.rag import RagAnswer
 
 
@@ -161,6 +163,48 @@ def test_scale(unit: str, power: int) -> None:
 )
 def test_expected_number(answer: str, number: Decimal | None) -> None:
     assert expected_number(answer) == number
+
+
+def benchmark_question(dataset: str, answer: str) -> Question:
+    return Question.model_validate(
+        {
+            "id": "q",
+            "dataset": dataset,
+            "split": "dev",
+            "question": "?",
+            "answer": answer,
+            "pdf": "x.pdf",
+            "pdf_sha256": "0" * 64,
+            "company": "Acme",
+            "evidence": (),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "number"),
+    [
+        ("$11588.00", d("11588.00")),
+        ("1.9%", d("1.9")),
+        ("24.26", d("24.26")),
+        # Text, for the judge.
+        (
+            "No. For AMCOR there has been a slight decline in gross margins by 0.8%.",
+            None,
+        ),
+        ("Amcor is a global leader in packaging production.", None),
+    ],
+)
+def test_a_financebench_answer_is_a_number_only_if_it_is_exactly_one(
+    answer: str, number: Decimal | None
+) -> None:
+    assert expected_value(benchmark_question("financebench", answer)) == number
+
+
+def test_other_datasets_keep_their_rule_for_expected_numbers() -> None:
+    # "1" is a yes/no answer in FinQA.
+    assert expected_value(benchmark_question("finqa", "1")) is None
+    assert expected_value(benchmark_question("finqa", "1.0")) == d("1.0")
 
 
 def answered(

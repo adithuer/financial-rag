@@ -1,9 +1,11 @@
-"""Step 20's answer evaluation in one go, for the DGX Spark.
+"""The answer evaluation in one go, for the DGX Spark.
 
-Checks the GPU and TEI, downloads the benchmarks, imports and indexes FinQA's
-and TAT-DQA's evaluation databases, then for each model restarts Ollama with
-the model's context and runs `financial-rag eval answers` for each dataset and
-run; packs the results to bring back. docs/evaluation.md says how to prepare
+Checks the GPU and TEI, downloads the benchmarks, imports and indexes FinQA's,
+TAT-DQA's and FinanceBench's evaluation databases, then for each model
+restarts Ollama with the model's context and runs `financial-rag eval answers`
+for each dataset and run; packs the results to bring back. FinanceBench is
+answered by the instruct model only; scripts/eval_judge.py judges its text
+answers. docs/evaluation.md says how to prepare
 the machine. Run from the project root:
 
     uv run python scripts/eval_answers.py [--split dev] [--model NAME ...]
@@ -45,9 +47,12 @@ from financial_rag.config import load_settings
 from financial_rag.evaluation.answers import (
     ANSWER_DATASETS,
     ANSWER_RUNS,
+    FINANCEBENCH_RUNS,
     expected_number,
+    financebench_number,
     model_folder,
 )
+from financial_rag.evaluation.benchmarks import Question
 
 # Each model's config file over the dataset's; the instruct model is
 # config.yaml's.
@@ -63,6 +68,10 @@ MODEL_RUNS = {
     "larger": [run.name for run in ANSWER_RUNS],
     "thinking": ["search"],
 }
+# Every dataset answered; FinanceBench only by these models, with its own runs
+# (decision of 2026-12-09).
+DATASETS = (*ANSWER_DATASETS, "financebench")
+FINANCEBENCH_MODELS = ("instruct",)
 # Ollama on the GPU; a smoke run keeps it on the CPU.
 GPU_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.gpu.yaml"]
 CPU_COMPOSE = ["docker", "compose"]
@@ -101,16 +110,15 @@ def main() -> None:
                 smoke = stack.enter_context(
                     smoke_copy(
                         base,
-                        ANSWER_DATASETS,
+                        DATASETS,
                         args.split,
                         args.smoke,
                         args.dry_run,
-                        # Rule 8 leaves out yes/no questions and dates.
-                        lambda question: expected_number(question.answer) is not None,
+                        smoke_question,
                     )
                 )
         documents = {}
-        for dataset in ANSWER_DATASETS:
+        for dataset in DATASETS:
             plain = databases(dataset)[0]
             files = databases(dataset, smoke.configs.get(dataset))[0]
             metadata = smoke.metadata.get(
@@ -142,9 +150,9 @@ def main() -> None:
             llm = load_settings([CONFIG, *extra]).llm
             with timed(f"Ollama with {llm.model}, {llm.context_tokens:,} tokens"):
                 start_ollama(compose, llm.url, llm.model, llm.context_tokens, args)
-            for dataset in ANSWER_DATASETS:
+            for dataset in DATASETS:
                 files = [*databases(dataset, smoke.configs.get(dataset))[0], *extra]
-                for run in args.run or MODEL_RUNS[model]:
+                for run in dataset_runs(model, dataset, args):
                     with timed(f"{model}: {dataset}, {run}"):
                         steps.run(
                             f"answers-{model}-{dataset}-{run}",
@@ -194,6 +202,26 @@ def parse_args() -> argparse.Namespace:
     # In MODELS' order, whatever the order given.
     args.model = [name for name in MODELS if not args.model or name in args.model]
     return args
+
+
+def smoke_question(question: Question) -> bool:
+    """Whether a smoke run may pick the question: FinQA's and TAT-DQA's that
+    code scores (rule 8 leaves out yes/no questions and dates), FinanceBench's
+    with a text answer, for the judges."""
+    if question.dataset == "financebench":
+        return financebench_number(question.answer) is None
+    return expected_number(question.answer) is not None
+
+
+def dataset_runs(model: str, dataset: str, args: argparse.Namespace) -> list[str]:
+    """The model's runs on the dataset: --run's or the model's own, and on
+    FinanceBench only those it has, for FINANCEBENCH_MODELS only."""
+    runs: list[str] = args.run or MODEL_RUNS[model]
+    if dataset != "financebench":
+        return runs
+    if model not in FINANCEBENCH_MODELS:
+        return []
+    return [run.name for run in FINANCEBENCH_RUNS if run.name in runs]
 
 
 def answers_command(
@@ -271,7 +299,7 @@ def pack(root: Path, split: str, folder: Path, stamp: str) -> Path:
     archive = root / f"answers-{split}-{platform.node()}-{stamp}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         tar.add(root / f"answers_{split}.md", arcname=f"answers_{split}.md")
-        for dataset in ANSWER_DATASETS:
+        for dataset in DATASETS:
             results = root / dataset / f"answers_{split}"
             if results.is_dir():
                 tar.add(results, arcname=str(results.relative_to(root)))

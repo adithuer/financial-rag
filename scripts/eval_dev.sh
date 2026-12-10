@@ -24,5 +24,10 @@ uv run python scripts/eval_retrieval.py --split dev \
 
 # Numeric answers (step 20): six ways of giving the LLM its sources, with the
 # instruct, the larger and the thinking model (the thinking model on search
-# only).
+# only). FinanceBench's answers: the instruct model without
+# documents and with search, the reranker off and on.
 uv run python scripts/eval_answers.py --split dev
+
+# The judges of FinanceBench's text answers: gpt-oss:20b and the
+# instruct model.
+uv run python scripts/eval_judge.py --split dev

@@ -11,6 +11,7 @@ from financial_rag.evaluation.jobs import (
     closed_book_bodies,
     export_job,
     import_results,
+    request_seconds,
     run_job,
     sha256,
 )
@@ -194,3 +195,39 @@ def test_import_rejects_a_failed_request(job: Path) -> None:
     run(job, fake_server(failing="Second?"))
     with pytest.raises(ValueError, match="failed: q2$"):
         import_results(job)
+
+
+def test_import_with_failed_allowed_gives_none_for_a_failed_request(
+    job: Path,
+) -> None:
+    run(job, fake_server(failing="Second?"))
+
+    _, answers = import_results(job, failed_allowed=True)
+
+    assert answers["q2"] is None
+    assert answers["q1"]["choices"][0]["message"]["content"] == "Answer to First?"
+
+
+def test_each_request_records_its_seconds(job: Path) -> None:
+    run(job, fake_server())
+
+    seconds = request_seconds(job)
+
+    assert sorted(seconds) == ["q1", "q2"]
+    assert all(value >= 0 for value in seconds.values())
+
+
+def test_results_without_seconds_have_none(job: Path) -> None:
+    run(job, fake_server())
+    results = job / "results.jsonl"
+    lines = [json.loads(line) for line in results.read_text().splitlines()]
+    # As vllm run-batch writes them.
+    results.write_text(
+        "".join(
+            json.dumps({k: v for k, v in line.items() if k != "seconds"}) + "\n"
+            for line in lines
+        )
+    )
+
+    assert request_seconds(job) == {}
+    assert len(import_results(job)[1]) == 2

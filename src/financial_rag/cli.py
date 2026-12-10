@@ -35,6 +35,7 @@ from financial_rag.db.session import (
 from financial_rag.evaluation.answers import (
     ANSWER_DATASETS,
     ANSWER_RUNS,
+    FINANCEBENCH_RUNS,
     SEARCH_WAYS,
     AnswerResult,
     AnswerRun,
@@ -47,6 +48,7 @@ from financial_rag.evaluation.answers import (
     write_info,
 )
 from financial_rag.evaluation.answers_report import (
+    LoadedAnswerRun,
     answers_report,
     load_expected_checks,
     read_answer_runs,
@@ -80,6 +82,20 @@ from financial_rag.evaluation.jobs import (
     export_job,
     import_results,
     run_job,
+)
+from financial_rag.evaluation.judge import (
+    JUDGE_SETTINGS,
+    JUDGED_RUNS,
+    draw_labels,
+    judge_bodies,
+    label_header,
+    load_labels,
+    write_labels,
+)
+from financial_rag.evaluation.judge_report import (
+    check_labels,
+    judge_report,
+    read_judge_jobs,
 )
 from financial_rag.evaluation.retrieval import (
     DATASETS,
@@ -774,7 +790,7 @@ def eval_retrieval(
 def eval_answers(
     ctx: typer.Context,
     dataset: Annotated[
-        Literal["finqa", "tatdqa"],
+        Literal["finqa", "tatdqa", "financebench"],
         typer.Argument(help="Whose questions; run with its conf/eval config file."),
     ],
     split: Annotated[
@@ -797,11 +813,15 @@ def eval_answers(
         typer.Option(help="Go on after the questions a stopped run has answered."),
     ] = False,
 ) -> None:
-    """Answer a split's numeric questions with each of step 20's runs and the
+    """Answer a split's questions with each of the dataset's runs and the
     configured LLM; writes eval_root/<dataset>/answers_<split>/<model>/<run>.jsonl
-    and .json, then the report of all models' runs, eval_root/answers_<split>.md."""
+    and .json. After FinQA or TAT-DQA, also the report of their models' runs,
+    eval_root/answers_<split>.md."""
     settings: Settings = ctx.obj
-    available = {each.name: each for each in ANSWER_RUNS}
+    numeric = dataset in ANSWER_DATASETS
+    available = {
+        each.name: each for each in (ANSWER_RUNS if numeric else FINANCEBENCH_RUNS)
+    }
     unknown = sorted(set(run or ()) - set(available))
     if unknown:
         typer.echo(
@@ -820,10 +840,20 @@ def eval_answers(
             )
             raise typer.Exit(code=1)
         questions = [each for each in questions if each.id in question]
-    # Rule 8: yes/no questions and dates are left out.
-    left_out = [each.id for each in questions if expected_number(each.answer) is None]
+    # Rule 8: yes/no questions and dates are left out; FinanceBench's text
+    # answers go to the judge.
+    left_out = [
+        each.id
+        for each in questions
+        if numeric and expected_number(each.answer) is None
+    ]
     questions = [each for each in questions if each.id not in set(left_out)][:limit]
-    contexts = load_t2_contexts(settings.benchmarks_root, dataset, split)
+    # FinanceBench has no dataset-text run.
+    contexts = (
+        {}
+        if dataset == "financebench"
+        else load_t2_contexts(settings.benchmarks_root, dataset, split)
+    )
     folder = (
         settings.eval_root
         / dataset
@@ -861,7 +891,8 @@ def eval_answers(
             typer.echo(f"Run {each.name}, service error: {error}", err=True)
             raise typer.Exit(code=1) from None
     typer.echo(f"Results: {folder}")
-    _write_answers_report(settings, split)
+    if numeric:
+        _write_answers_report(settings, split)
 
 
 @eval_app.command("answers-report")
@@ -896,6 +927,125 @@ def _write_answers_report(settings: Settings, split: str) -> None:
         encoding="utf-8",
     )
     typer.echo(f"Report: {report}")
+
+
+@eval_app.command("judge-labels")
+def eval_judge_labels(
+    ctx: typer.Context,
+    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
+) -> None:
+    """Draw the FinanceBench text answers to label by hand from the configured
+    model's finished runs; writes eval_root/financebench/judge_labels_<split>.yaml,
+    never over an existing one."""
+    settings: Settings = ctx.obj
+    model = model_folder(settings.llm.model)
+    runs, questions = _financebench_runs(settings, split)
+    entries, pool = draw_labels(
+        {name: runs[name].results for name in JUDGED_RUNS}, questions
+    )
+    files = [
+        f"{model}/{name}.jsonl (finished {runs[name].info.finished:%Y-%m-%d %H:%M} UTC)"
+        for name in JUDGED_RUNS
+    ]
+    file = settings.eval_root / "financebench" / f"judge_labels_{split}.yaml"
+    try:
+        write_labels(
+            file, entries, label_header(settings.llm.model, files, len(entries), pool)
+        )
+    except FileExistsError:
+        typer.echo(f"{file} exists already and stays as it is", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"{len(entries)} of {pool} text answers to label: {file}")
+
+
+@eval_app.command("judge-export")
+def eval_judge_export(
+    ctx: typer.Context,
+    judge: Annotated[
+        str, typer.Option(help="The judge's model, as its server names it.")
+    ],
+    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
+) -> None:
+    """Export the configured model's FinanceBench text answers as a job for the
+    judge, below its answers: <model>/judge-<judge>/; `jobs run` runs it."""
+    settings: Settings = ctx.obj
+    runs, questions = _financebench_runs(settings, split)
+    bodies = judge_bodies({name: runs[name].results for name in JUDGED_RUNS}, questions)
+    folder = (
+        settings.eval_root
+        / "financebench"
+        / f"answers_{split}"
+        / model_folder(settings.llm.model)
+        / f"judge-{model_folder(judge)}"
+    )
+    try:
+        export_job(folder, "/v1/chat/completions", judge, JUDGE_SETTINGS, bodies)
+    except FileExistsError:
+        typer.echo(f"{folder} exists already and stays as it is", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"Exported {len(bodies)} requests to {folder}")
+
+
+@eval_app.command("judge-report")
+def eval_judge_report(
+    ctx: typer.Context,
+    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
+) -> None:
+    """Write eval_root/judge_<split>.md from the configured model's FinanceBench
+    runs, the judge jobs next to them and the labelling file; judges' scores
+    only once every drawn answer is labelled."""
+    settings: Settings = ctx.obj
+    runs, _ = _financebench_runs(settings, split)
+    folder = (
+        settings.eval_root
+        / "financebench"
+        / f"answers_{split}"
+        / model_folder(settings.llm.model)
+    )
+    labels = settings.eval_root / "financebench" / f"judge_labels_{split}.yaml"
+    try:
+        jobs = read_judge_jobs(folder)
+        entries = load_labels(labels) if labels.is_file() else None
+        if entries is not None:
+            check_labels(entries, runs)
+    except (OSError, ValueError) as error:
+        # ValueError includes pydantic's ValidationError for a faulty entry.
+        typer.echo(f"Report not written: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    report = settings.eval_root / f"judge_{split}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(
+        judge_report(split, settings.llm.model, runs, jobs, entries), encoding="utf-8"
+    )
+    typer.echo(f"Report: {report}")
+
+
+def _financebench_runs(
+    settings: Settings, split: str
+) -> tuple[dict[str, LoadedAnswerRun], dict[str, str]]:
+    """The configured model's finished FinanceBench runs that are judged, and
+    each question's text by id; exits with a message if a run isn't finished."""
+    model = model_folder(settings.llm.model)
+    folder = settings.eval_root / "financebench" / f"answers_{split}"
+    try:
+        runs = read_answer_runs(folder).get(settings.llm.model, {})
+    except ValueError as error:
+        typer.echo(f"Results error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    unfinished = [
+        name
+        for name in JUDGED_RUNS
+        if name not in runs or runs[name].info.finished is None
+    ]
+    if unfinished:
+        typer.echo(
+            f"Not finished in {folder / model}: {', '.join(unfinished)}", err=True
+        )
+        raise typer.Exit(code=1)
+    questions = {
+        each.id: each.question for each in _questions(settings, "financebench", split)
+    }
+    return runs, questions
 
 
 async def _evaluate_answers(

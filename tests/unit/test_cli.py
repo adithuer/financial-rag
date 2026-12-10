@@ -559,6 +559,56 @@ def test_eval_answers_leaves_out_yes_no_questions_before_the_limit(
     )
 
 
+def test_eval_answers_on_financebench_runs_its_three_runs_with_every_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    questions = [
+        fake_question(n, "dev").model_copy(
+            update={
+                "id": f"financebench_id_{n}",
+                "dataset": "financebench",
+                "answer": a,
+            }
+        )
+        for n, a in ((1, "$1577.00"), (2, "Amcor is a global leader."))
+    ]
+    monkeypatch.setattr(
+        cli, "load_financebench_questions", lambda root, splits: questions
+    )
+    asked: list[tuple[str, list[str], list[str], dict[str, str]]] = []
+
+    async def fake_evaluate(settings: Settings, run: Any, *args: Any) -> None:
+        chosen, left_out, contexts, folder = args[2:6]
+        asked.append((run.name, [q.id for q in chosen], left_out, contexts))
+        folder.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(cli, "_evaluate_answers", fake_evaluate)
+    result = runner.invoke(cli.app, ["eval", "answers", "financebench"])
+
+    assert result.exit_code == 0, result.output
+    ids = ["financebench_id_1", "financebench_id_2"]
+    assert asked == [
+        ("closed-book", ids, [], {}),
+        ("search", ids, [], {}),
+        ("search-reranker", ids, [], {}),
+    ]
+    # Step 20's report covers FinQA and TAT-DQA only.
+    assert result.stdout == (
+        "Results: .data/eval/financebench/answers_dev/qwen3-4b-instruct-2507-q4_K_M\n"
+    )
+
+
+def test_eval_answers_on_financebench_has_no_dataset_text_run() -> None:
+    result = runner.invoke(
+        cli.app, ["eval", "answers", "financebench", "--run", "dataset-text"]
+    )
+
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "No such run: dataset-text. Runs: closed-book, search, search-reranker\n"
+    )
+
+
 def test_eval_answers_report_writes_the_report_without_runs() -> None:
     result = runner.invoke(cli.app, ["eval", "answers-report"])
 
@@ -573,3 +623,161 @@ def test_eval_answers_stops_at_an_unknown_run() -> None:
 
     assert result.exit_code == 1
     assert result.stderr.startswith("No such run: rag. Runs: closed-book, ")
+
+
+def fake_financebench_runs(
+    monkeypatch: pytest.MonkeyPatch, finished: bool = True
+) -> None:
+    """Three finished runs answering two text questions, in place of the
+    result files."""
+    from datetime import UTC, datetime
+
+    from financial_rag.evaluation.answers import AnswerResult, AnswerRunInfo
+    from financial_rag.evaluation.answers_report import LoadedAnswerRun
+
+    questions = [
+        fake_question(n, "dev").model_copy(
+            update={"id": f"financebench_id_{n}", "dataset": "financebench"}
+        )
+        for n in (1, 2)
+    ]
+    monkeypatch.setattr(
+        cli, "load_financebench_questions", lambda root, splits: questions
+    )
+    info = AnswerRunInfo.model_construct(
+        finished=datetime(2026, 12, 10, 8, tzinfo=UTC) if finished else None
+    )
+
+    def results(run: str) -> list[AnswerResult]:
+        return [
+            AnswerResult(
+                id=q.id,
+                company="Visa Inc.",
+                expected="It grew.",
+                kind="answer",
+                text=f"{run}: it grew.",
+                unit="",
+                formula=None,
+                value=None,
+                number=None,
+                sources=(),
+                cut=None,
+                problems=(),
+                seconds=1.0,
+                scored="text",
+                strict=False,
+                number_match=False,
+            )
+            for q in questions
+        ]
+
+    runs = {
+        run: LoadedAnswerRun(info, results(run))
+        for run in ("closed-book", "search", "search-reranker")
+    }
+    monkeypatch.setattr(
+        cli,
+        "read_answer_runs",
+        # Keyed by the model's name, as read_answer_runs does.
+        lambda folder: {"qwen3:4b-instruct-2507-q4_K_M": runs},
+    )
+
+
+def test_eval_judge_labels_writes_the_file_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_financebench_runs(monkeypatch)
+    file = Path(".data/eval/financebench/judge_labels_dev.yaml")
+
+    result = runner.invoke(cli.app, ["eval", "judge-labels"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"6 of 6 text answers to label: {file}\n"
+    text = file.read_text(encoding="utf-8")
+    assert "search.jsonl (finished 2026-12-10 08:00 UTC)" in text
+
+    again = runner.invoke(cli.app, ["eval", "judge-labels"])
+
+    assert again.exit_code == 1
+    assert again.stderr == f"{file} exists already and stays as it is\n"
+    assert file.read_text(encoding="utf-8") == text
+
+
+def test_eval_judge_labels_needs_every_run_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_financebench_runs(monkeypatch, finished=False)
+
+    result = runner.invoke(cli.app, ["eval", "judge-labels"])
+
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Not finished in ")
+    assert result.stderr.endswith(": closed-book, search, search-reranker\n")
+    assert not Path(".data/eval/financebench/judge_labels_dev.yaml").exists()
+
+
+def test_eval_judge_export_writes_the_judges_job_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_financebench_runs(monkeypatch)
+    folder = Path(
+        ".data/eval/financebench/answers_dev/qwen3-4b-instruct-2507-q4_K_M/"
+        "judge-gpt-oss-20b"
+    )
+
+    result = runner.invoke(cli.app, ["eval", "judge-export", "--judge", "gpt-oss:20b"])
+
+    assert result.exit_code == 0, result.output
+    # Two questions: correct in three runs, supported in the two search runs.
+    assert result.stdout == f"Exported 10 requests to {folder}\n"
+    first = json.loads((folder / "input.jsonl").read_text().splitlines()[0])
+    assert first["custom_id"] == "correct/closed-book/financebench_id_1"
+    assert (first["body"]["model"], first["body"]["max_tokens"]) == (
+        "gpt-oss:20b",
+        4096,
+    )
+
+    again = runner.invoke(cli.app, ["eval", "judge-export", "--judge", "gpt-oss:20b"])
+
+    assert again.exit_code == 1
+    assert again.stderr == f"{folder} exists already and stays as it is\n"
+
+
+def test_eval_judge_export_needs_every_run_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_financebench_runs(monkeypatch, finished=False)
+
+    result = runner.invoke(cli.app, ["eval", "judge-export", "--judge", "gpt-oss:20b"])
+
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Not finished in ")
+
+
+def test_eval_judge_report_writes_the_report_without_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_financebench_runs(monkeypatch)
+
+    result = runner.invoke(cli.app, ["eval", "judge-report"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "Report: .data/eval/judge_dev.md\n"
+    report = Path(".data/eval/judge_dev.md").read_text(encoding="utf-8")
+    assert report.startswith("# Judge evaluation: FinanceBench, dev\n")
+    assert "No labelling file yet." in report
+
+
+def test_eval_judge_report_stops_at_a_faulty_labelling_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_financebench_runs(monkeypatch)
+    labels = Path(".data/eval/financebench/judge_labels_dev.yaml")
+    labels.parent.mkdir(parents=True)
+    labels.write_text("- key: search/financebench_id_1\n  correct: right\n")
+
+    result = runner.invoke(cli.app, ["eval", "judge-report"])
+
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Report not written: ")
+    assert not Path(".data/eval/judge_dev.md").exists()
