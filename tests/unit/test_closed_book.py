@@ -11,6 +11,7 @@ from financial_rag.evaluation.answers import (
     answer_closed_book,
     closed_book_messages,
 )
+from financial_rag.query.llm import Usage
 from financial_rag.query.rag import RagAnswer
 
 QUESTION = "What was Acme's revenue in 2019?"
@@ -71,3 +72,9 @@ def test_not_known_is_not_found() -> None:
     answer, _ = ask(reply("", [], found=False))
 
     assert answer == RagAnswer(kind="not_found")
+
+
+def test_its_one_call_is_counted() -> None:
+    answer, _ = ask(reply("Revenue was 6,000.", [], number="6,000"))
+
+    assert answer.usage == Usage(1, 100, 10)

@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 import openai
 import pytest
-from fake_llm import FakeModel, reply
+from fake_llm import FakeModel, FakeToolModel, call, reply
 from helpers import FAR, NEAR, FakeTei, add_company, in_transaction, new_document
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatResult
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import RetrievalSettings, Settings
 from financial_rag.db.models import Chunk, Document
 from financial_rag.evaluation.answers import (
+    AGENT_RUNS,
     ANSWER_RUNS,
     FINANCEBENCH_RUNS,
     AnswerResult,
@@ -23,6 +24,7 @@ from financial_rag.evaluation.answers import (
 )
 from financial_rag.evaluation.benchmarks import Question
 from financial_rag.ingestion.documents import PROCESSED
+from financial_rag.query.prompts import LlmAnswer
 
 pytestmark = pytest.mark.integration
 
@@ -42,7 +44,7 @@ RETRIEVAL = RetrievalSettings(
     reranker=False,
     rerank_candidates=20,
 )
-RUNS = {run.name: run for run in ANSWER_RUNS}
+RUNS = {run.name: run for run in (*ANSWER_RUNS, *AGENT_RUNS)}
 
 
 @pytest.fixture
@@ -115,7 +117,7 @@ def answer(
     settings: Settings,
     run: AnswerRun,
     questions: list[Question],
-    model: FakeModel,
+    model: FakeModel | FakeToolModel,
 ) -> list[AnswerResult]:
     retrieval = settings.retrieval.model_copy(update=dict(run.changes))
     run_settings = settings.model_copy(update={"retrieval": retrieval})
@@ -177,6 +179,56 @@ def test_each_way_with_the_pdf_answers_and_is_scored(
         given - 1
     )
     assert result.seconds > 0
+
+
+def test_fixed_rag_records_its_llm_call_and_tokens(
+    reports: tuple[Settings, str],
+) -> None:
+    settings, sha256 = reports
+    model = FakeModel(replies=[reply("Revenue was 5,829.", [1], number="5,829")])
+
+    [result] = answer(settings, RUNS["fixed-rag"], [question(sha256)], model)
+
+    assert result.strict
+    assert (result.llm_calls, result.input_tokens, result.output_tokens) == (
+        1,
+        100,
+        10,
+    )
+    assert result.tool_calls is None
+
+
+def test_the_agent_answers_inside_the_questions_company_and_is_scored(
+    reports: tuple[Settings, str],
+) -> None:
+    settings, sha256 = reports
+    final = LlmAnswer(
+        found=True,
+        answer="Revenue was 5,829.",
+        number="5,829",
+        sources=[1, 2],
+        unit="USD millions",
+        formula=None,
+    )
+    model = FakeToolModel(
+        replies=[
+            call("search", "s1", query="revenue 2019"),
+            call("LlmAnswer", "a1", **final.model_dump()),
+        ]
+    )
+
+    [result] = answer(settings, RUNS["agent"], [question(sha256)], model)
+
+    assert (result.kind, result.scored, result.strict) == ("answer", "number", True)
+    assert result.tool_calls == ("search",)
+    assert (result.llm_calls, result.input_tokens, result.output_tokens) == (
+        2,
+        200,
+        20,
+    )
+    # Both of Acme's reports were read and cited.
+    assert {source.text for source in result.sources} == {PDF_TEXT, OTHER_TEXT}
+    assert all(source.cited for source in result.sources)
 
 
 def test_closed_book_sends_no_sources(reports: tuple[Settings, str]) -> None:

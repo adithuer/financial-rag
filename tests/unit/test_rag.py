@@ -5,6 +5,7 @@ import pytest
 from fake_llm import FakeModel, reply
 from langchain_core.messages import AIMessage, HumanMessage
 
+from financial_rag.query.llm import Usage
 from financial_rag.query.prompts import LlmAnswer, Source
 from financial_rag.query.rag import (
     RagAnswer,
@@ -90,6 +91,21 @@ def test_an_unsupported_number_gets_one_retry_that_names_it() -> None:
     assert earlier.text == first
     assert isinstance(retry, HumanMessage)
     assert "5830" in retry.text
+
+
+def test_the_usage_adds_up_the_calls_of_both_attempts() -> None:
+    answer, _ = ask(
+        reply("Revenue was 5,830 in 2019.", [1]),
+        reply("Revenue was 5,829 in 2019.", [1]),
+    )
+
+    assert answer.usage == Usage(2, 200, 20)
+
+
+def test_without_sources_no_llm_call_is_counted() -> None:
+    answer, _ = ask(sources=[])
+
+    assert answer.usage == Usage(0, 0, 0)
 
 
 def test_after_two_failures_the_user_gets_all_sources() -> None:

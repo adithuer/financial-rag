@@ -598,6 +598,34 @@ def test_eval_answers_on_financebench_runs_its_three_runs_with_every_question(
     )
 
 
+def test_eval_answers_runs_fixed_rag_and_the_agent_only_when_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    questions = [
+        fake_question(1, "dev").model_copy(
+            update={"id": "financebench_id_1", "dataset": "financebench"}
+        )
+    ]
+    monkeypatch.setattr(
+        cli, "load_financebench_questions", lambda root, splits: questions
+    )
+    asked: list[str] = []
+
+    async def fake_evaluate(settings: Settings, run: Any, *args: Any) -> None:
+        asked.append(f"{run.name}, reranker {settings.retrieval.reranker}")
+        args[5].mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(cli, "_evaluate_answers", fake_evaluate)
+    result = runner.invoke(
+        cli.app,
+        ["eval", "answers", "financebench", "--run", "agent", "--run", "fixed-rag"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert asked == ["fixed-rag, reranker False", "agent, reranker False"]
+    assert result.stdout.endswith("Report: .data/eval/agent_dev.md\n")
+
+
 def test_eval_answers_on_financebench_has_no_dataset_text_run() -> None:
     result = runner.invoke(
         cli.app, ["eval", "answers", "financebench", "--run", "dataset-text"]
@@ -605,7 +633,8 @@ def test_eval_answers_on_financebench_has_no_dataset_text_run() -> None:
 
     assert result.exit_code == 1
     assert result.stderr == (
-        "No such run: dataset-text. Runs: closed-book, search, search-reranker\n"
+        "No such run: dataset-text. Runs: closed-book, search, search-reranker, "
+        "fixed-rag, agent\n"
     )
 
 
@@ -616,6 +645,18 @@ def test_eval_answers_report_writes_the_report_without_runs() -> None:
     assert result.stdout == "Report: .data/eval/answers_dev.md\n"
     report = Path(".data/eval/answers_dev.md").read_text(encoding="utf-8")
     assert report.startswith("# Answer evaluation: dev")
+
+
+def test_eval_agent_report_writes_the_report_without_runs() -> None:
+    result = runner.invoke(cli.app, ["eval", "agent-report"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "Report: .data/eval/agent_dev.md\n"
+    report = Path(".data/eval/agent_dev.md").read_text(encoding="utf-8")
+    assert report.startswith("# Fixed RAG against the agent: dev")
+    assert (
+        "Decision: incomplete: no fixed-rag and agent run on finqa, tatdqa." in report
+    )
 
 
 def test_eval_answers_stops_at_an_unknown_run() -> None:

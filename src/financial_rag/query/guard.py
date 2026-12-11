@@ -24,12 +24,12 @@ def unsupported_numbers(
         {
             number
             for number in printed_numbers(answer)
-            if number not in printed and not _rounds_to(calculated, number)
+            if number not in printed and not rounds_to(calculated, number)
         }
     )
 
 
-def _rounds_to(calculated: Decimal | None, number: Decimal) -> bool:
+def rounds_to(calculated: Decimal | None, number: Decimal) -> bool:
     """Whether number is calculated, rounded to number's decimals.
 
     Within half a unit of number's last digit, so rounding half up and half

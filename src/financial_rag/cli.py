@@ -32,7 +32,10 @@ from financial_rag.db.session import (
     create_engine,
     create_sessionmaker,
 )
+from financial_rag.evaluation.agent_report import DATASETS as AGENT_DATASETS
+from financial_rag.evaluation.agent_report import agent_report
 from financial_rag.evaluation.answers import (
+    AGENT_RUNS,
     ANSWER_DATASETS,
     ANSWER_RUNS,
     FINANCEBENCH_RUNS,
@@ -802,7 +805,10 @@ def eval_answers(
     ] = None,
     run: Annotated[
         list[str] | None,
-        typer.Option(help="Only this run; repeat it for several. All without it."),
+        typer.Option(
+            help="Only this run; repeat it for several. Without it, all but "
+            "fixed-rag and agent."
+        ),
     ] = None,
     question: Annotated[
         list[str] | None,
@@ -819,9 +825,8 @@ def eval_answers(
     eval_root/answers_<split>.md."""
     settings: Settings = ctx.obj
     numeric = dataset in ANSWER_DATASETS
-    available = {
-        each.name: each for each in (ANSWER_RUNS if numeric else FINANCEBENCH_RUNS)
-    }
+    default = ANSWER_RUNS if numeric else FINANCEBENCH_RUNS
+    available = {each.name: each for each in (*default, *AGENT_RUNS)}
     unknown = sorted(set(run or ()) - set(available))
     if unknown:
         typer.echo(
@@ -829,7 +834,11 @@ def eval_answers(
             err=True,
         )
         raise typer.Exit(code=1)
-    runs = [each for name, each in available.items() if not run or name in run]
+    runs = (
+        [each for name, each in available.items() if name in run]
+        if run
+        else list(default)
+    )
     questions = _questions(settings, dataset, split)
     if question:
         missing = sorted(set(question) - {each.id for each in questions})
@@ -893,6 +902,8 @@ def eval_answers(
     typer.echo(f"Results: {folder}")
     if numeric:
         _write_answers_report(settings, split)
+    if any(each in AGENT_RUNS for each in runs):
+        _write_agent_report(settings, split)
 
 
 @eval_app.command("answers-report")
@@ -924,6 +935,36 @@ def _write_answers_report(settings: Settings, split: str) -> None:
         answers_report(
             split, {name: runs for name, runs in found.items() if runs}, checks
         ),
+        encoding="utf-8",
+    )
+    typer.echo(f"Report: {report}")
+
+
+@eval_app.command("agent-report")
+def eval_agent_report(
+    ctx: typer.Context,
+    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
+) -> None:
+    """Rewrite eval_root/agent_<split>.md, fixed RAG against the agent, from
+    the results so far, without answering anything."""
+    _write_agent_report(ctx.obj, split)
+
+
+def _write_agent_report(settings: Settings, split: str) -> None:
+    """The report of every dataset's fixed-rag and agent runs so far, with the
+    rule's verdict on the default."""
+    try:
+        found = {
+            name: read_answer_runs(settings.eval_root / name / f"answers_{split}")
+            for name in AGENT_DATASETS
+        }
+    except ValueError as error:
+        typer.echo(f"Report not written: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    report = settings.eval_root / f"agent_{split}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(
+        agent_report(split, {name: runs for name, runs in found.items() if runs}),
         encoding="utf-8",
     )
     typer.echo(f"Report: {report}")

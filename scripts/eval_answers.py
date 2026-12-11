@@ -5,7 +5,8 @@ TAT-DQA's and FinanceBench's evaluation databases, then for each model
 restarts Ollama with the model's context and runs `financial-rag eval answers`
 for each dataset and run; packs the results to bring back. FinanceBench is
 answered by the instruct model only; scripts/eval_judge.py judges its text
-answers. docs/evaluation.md says how to prepare
+answers. The instruct model also answers every dataset with fixed RAG and the
+agent (step 22). docs/evaluation.md says how to prepare
 the machine. Run from the project root:
 
     uv run python scripts/eval_answers.py [--split dev] [--model NAME ...]
@@ -45,6 +46,7 @@ from eval_retrieval import (
 
 from financial_rag.config import load_settings
 from financial_rag.evaluation.answers import (
+    AGENT_RUNS,
     ANSWER_DATASETS,
     ANSWER_RUNS,
     FINANCEBENCH_RUNS,
@@ -62,9 +64,10 @@ MODELS: dict[str, Path | None] = {
     "thinking": Path("conf/eval/llm-thinking.yaml"),
 }
 # The runs of each model without --run, in this order (decision of
-# 2026-12-09): the thinking model only on the run its rule decides on.
+# 2026-12-09): the thinking model only on the run its rule decides on; the
+# instruct model also step 22's comparison of fixed RAG and the agent.
 MODEL_RUNS = {
-    "instruct": [run.name for run in ANSWER_RUNS],
+    "instruct": [run.name for run in (*ANSWER_RUNS, *AGENT_RUNS)],
     "larger": [run.name for run in ANSWER_RUNS],
     "thinking": ["search"],
 }
@@ -182,7 +185,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--run",
         action="append",
-        choices=[run.name for run in ANSWER_RUNS],
+        choices=[run.name for run in (*ANSWER_RUNS, *AGENT_RUNS)],
         help="Only this run, for every model; repeat it for several. Without "
         "it, each model's runs (the thinking model: search only).",
     )
@@ -221,7 +224,7 @@ def dataset_runs(model: str, dataset: str, args: argparse.Namespace) -> list[str
         return runs
     if model not in FINANCEBENCH_MODELS:
         return []
-    return [run.name for run in FINANCEBENCH_RUNS if run.name in runs]
+    return [run.name for run in (*FINANCEBENCH_RUNS, *AGENT_RUNS) if run.name in runs]
 
 
 def answers_command(

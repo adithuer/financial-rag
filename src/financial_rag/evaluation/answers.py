@@ -36,7 +36,9 @@ from financial_rag.db.models import Chunk, Company, Document
 from financial_rag.evaluation.benchmarks import Question
 from financial_rag.evaluation.retrieval import question_documents
 from financial_rag.numbers import numbers_in, parse_number
+from financial_rag.query.agent import answer_with_agent
 from financial_rag.query.calculator import FormulaError, calculate
+from financial_rag.query.llm import usage_of
 from financial_rag.query.prompts import RESULT, LlmAnswer, Source, messages
 from financial_rag.query.rag import (
     RESPONSE_FORMAT,
@@ -45,11 +47,15 @@ from financial_rag.query.rag import (
     prompt_sources,
 )
 from financial_rag.query.search import Hit, search, whole_table
+from financial_rag.query.tools.reading import Reading
 
 # How the LLM gets its sources: none; the question's PDF, as the dataset's
-# text or as our chunks; search inside the question's company; or that search
-# with the question's PDF hidden, where "not found" is the right answer.
-Way = Literal["closed-book", "dataset-text", "parsed-text", "search", "hidden-pdf"]
+# text or as our chunks; search inside the question's company; that search
+# with the question's PDF hidden, where "not found" is the right answer; or
+# the agent's tools inside the question's company (step 22).
+Way = Literal[
+    "closed-book", "dataset-text", "parsed-text", "search", "hidden-pdf", "agent"
+]
 SEARCH_WAYS = frozenset({"search", "hidden-pdf"})
 
 # T²-RAGBench's numeric questions; FinanceBench's runs are FINANCEBENCH_RUNS.
@@ -86,6 +92,14 @@ FINANCEBENCH_RUNS = (
     AnswerRun("closed-book", "closed-book", {}, None),
     AnswerRun("search", "search", {"reranker": False}, None),
     AnswerRun("search-reranker", "search", {"reranker": True}, "search"),
+)
+
+# Step 22's comparison, on every dataset, run only when named: fixed RAG's
+# search again, now with its tokens, and the agent, both without the reranker.
+# Not "search", which would overwrite step 20's run.
+AGENT_RUNS = (
+    AnswerRun("fixed-rag", "search", {"reranker": False}, None),
+    AnswerRun("agent", "agent", {"reranker": False}, "fixed-rag"),
 )
 
 # What a question's answer was: fixed RAG's kinds, or an error of this
@@ -142,6 +156,13 @@ class AnswerResult(BaseModel):
     scored: Scored
     strict: bool
     number_match: bool
+    # The LLM calls and their tokens; None in results written before step 22
+    # and for errors.
+    llm_calls: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    # The agent's tool calls by name, in order; None for the other ways.
+    tool_calls: tuple[str, ...] | None = None
 
 
 class AnswerRunInfo(BaseModel):
@@ -305,9 +326,10 @@ async def answer_closed_book(model: BaseChatModel, question: str) -> RagAnswer:
     """
     llm = model.bind(response_format=RESPONSE_FORMAT)
     reply = await llm.ainvoke(closed_book_messages(question))
+    usage = usage_of([reply])
     parsed = LlmAnswer.model_validate_json(reply.text)
     if not parsed.found:
-        return RagAnswer(kind="not_found")
+        return RagAnswer(kind="not_found", usage=usage)
     text, value, problems = parsed.answer, None, []
     if parsed.formula:
         try:
@@ -325,6 +347,7 @@ async def answer_closed_book(model: BaseChatModel, question: str) -> RagAnswer:
         value=value,
         number=parsed.number,
         problems=problems,
+        usage=usage,
     )
 
 
@@ -496,7 +519,7 @@ async def evaluate_answers(
         document_id, company_id = documents[question.pdf_sha256]
         start = time.perf_counter()
         try:
-            answer, given, cut = await _answer(
+            answer, given, cut, tools = await _answer(
                 session,
                 tei,
                 reranker,
@@ -539,6 +562,10 @@ async def evaluate_answers(
                 scored=scored,
                 strict=strict,
                 number_match=matched,
+                llm_calls=answer.usage.calls if answer.usage else None,
+                input_tokens=answer.usage.input_tokens if answer.usage else None,
+                output_tokens=answer.usage.output_tokens if answer.usage else None,
+                tool_calls=tools,
             )
         )
 
@@ -554,11 +581,23 @@ async def _answer(
     document_id: int,
     company_id: int,
     contexts: Mapping[str, str],
-) -> tuple[RagAnswer, list[Source], bool | None]:
-    """The answer, the sources the LLM got, and for parsed-text whether the
-    PDF was cut."""
+) -> tuple[RagAnswer, list[Source], bool | None, tuple[str, ...] | None]:
+    """The answer, the sources the LLM got, for parsed-text whether the PDF
+    was cut, and for the agent its tool calls."""
     if way == "closed-book":
-        return await answer_closed_book(model, question.question), [], None
+        return await answer_closed_book(model, question.question), [], None, None
+    if way == "agent":
+        reading = Reading(
+            session,
+            tei,
+            reranker,
+            settings.retrieval,
+            (company_id,),
+            question.question,
+        )
+        result = await answer_with_agent(model, reading)
+        tools = tuple(call.name for call in result.tool_calls)
+        return result.answer, reading.sources, None, tools
     cut = None
     if way == "dataset-text":
         sources = [await dataset_source(session, document_id, contexts[question.id])]
@@ -573,7 +612,7 @@ async def _answer(
             session, tei, reranker, settings, question.question, company_id, hidden
         )
     answer = await answer_from_sources(model, question.question, sources)
-    return answer, sources, cut
+    return answer, sources, cut, None
 
 
 async def _given_sources(

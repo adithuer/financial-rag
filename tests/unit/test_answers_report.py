@@ -53,7 +53,7 @@ def make_info(
     questions: int = 4,
     finished: bool = True,
 ) -> AnswerRunInfo:
-    way = {"search-reranker": "search"}.get(run, run)
+    way = {"search-reranker": "search", "fixed-rag": "search"}.get(run, run)
     return AnswerRunInfo(
         run=run,
         way=way,  # type: ignore[arg-type]
@@ -450,3 +450,26 @@ def test_the_report_counts_each_label_and_the_years() -> None:
     assert (
         "| TAT-DQA | 1 | 0 (0%) | 0 (0%) | 0 (0%) | 0 (0%) | 1 (100%) | 0 |" in report
     )
+
+
+def test_step_22s_runs_change_nothing_in_the_report(settings: Settings) -> None:
+    rights = {"q1": True, "q2": False}
+    runs = {"finqa": {INSTRUCT_MODEL: {"search": loaded(settings, "search", rights)}}}
+    agent = loaded(settings, "agent", rights).info.model_copy(
+        update={"commit": "later", "host": "laptop"}
+    )
+    with_agent = {
+        "finqa": {
+            INSTRUCT_MODEL: {
+                **runs["finqa"][INSTRUCT_MODEL],
+                "fixed-rag": loaded(settings, "fixed-rag", rights),
+                "agent": LoadedAnswerRun(agent, [result("q1", True)]),
+            },
+            # A model with step 22's runs only.
+            THINKING_MODEL: {
+                "agent": loaded(settings, "agent", rights, THINKING_MODEL)
+            },
+        }
+    }
+
+    assert answers_report("dev", with_agent, []) == answers_report("dev", runs, [])

@@ -1,5 +1,6 @@
 """An answer run's files: results appended as they come, and resuming a run."""
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -166,3 +167,17 @@ def test_model_folder() -> None:
     assert model_folder("Qwen/Qwen3-30B-A3B-Instruct-2507") == (
         "Qwen-Qwen3-30B-A3B-Instruct-2507"
     )
+
+
+def test_a_result_written_before_the_usage_was_recorded_still_reads(
+    tmp_path: Path,
+) -> None:
+    old = result("q1").model_dump(mode="json")
+    for name in ("llm_calls", "input_tokens", "output_tokens"):
+        del old[name]
+    file = tmp_path / "search.jsonl"
+    file.write_text(json.dumps(old) + "\n", encoding="utf-8")
+
+    [read] = read_results(file)
+
+    assert (read.llm_calls, read.input_tokens, read.output_tokens) == (None,) * 3

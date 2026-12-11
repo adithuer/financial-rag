@@ -301,7 +301,9 @@ def answers_report(
     """Markdown: an overview and the expected answers checked by hand, then for
     each dataset and model its runs, the PDF hidden, comparisons and where
     errors come from, then the models compared. `runs`: dataset -> model ->
-    run name -> run."""
+    run name -> run; only the runs in ANSWER_RUNS count, so step 22's runs in
+    the same folders change nothing."""
+    runs = _step_20_runs(runs)
     summaries = {
         dataset: {
             model: {name: summarize(run) for name, run in named.items()}
@@ -352,6 +354,20 @@ def answers_report(
     for dataset, models in runs.items():
         lines += _dataset_section(dataset, split, models, summaries[dataset])
     return "\n".join(lines) + "\n"
+
+
+def _step_20_runs(
+    runs: Mapping[str, Mapping[str, Mapping[str, LoadedAnswerRun]]],
+) -> dict[str, dict[str, dict[str, LoadedAnswerRun]]]:
+    """The runs in ANSWER_RUNS, without models and datasets left with none."""
+    names = {each.name for each in ANSWER_RUNS}
+    kept: dict[str, dict[str, dict[str, LoadedAnswerRun]]] = {}
+    for dataset, models in runs.items():
+        for model, named in models.items():
+            own = {name: run for name, run in named.items() if name in names}
+            if own:
+                kept.setdefault(dataset, {})[model] = own
+    return kept
 
 
 def _expected_checks(checks: Sequence[ExpectedCheck]) -> list[str]:

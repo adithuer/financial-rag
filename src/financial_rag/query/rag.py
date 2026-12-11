@@ -6,15 +6,15 @@ then checks every number in the answer; after one failed retry the user gets
 the sources instead.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import zip_longest
 from typing import Literal
 
 import httpx
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +23,8 @@ from financial_rag.db.models import Company, Document
 from financial_rag.numbers import numbers_in
 from financial_rag.query.calculator import FormulaError, calculate
 from financial_rag.query.companies import lookup_companies
-from financial_rag.query.guard import unsupported_numbers
+from financial_rag.query.guard import rounds_to, unsupported_numbers
+from financial_rag.query.llm import NO_CALLS, Usage, usage_of
 from financial_rag.query.prompts import (
     RESULT,
     LlmAnswer,
@@ -70,6 +71,9 @@ class RagAnswer:
     candidates: list[str] = field(default_factory=list)
     # What failed in each attempt that failed, for the logs.
     problems: list[str] = field(default_factory=list)
+    # The LLM calls behind the answer; a measurement, so equal answers stay
+    # equal whatever it cost.
+    usage: Usage | None = field(default=None, compare=False)
 
 
 async def answer_question(
@@ -88,7 +92,9 @@ async def answer_question(
     lookup = await lookup_companies(session, question)
     if lookup.kind == "candidates":
         return RagAnswer(
-            kind="ask_company", candidates=[c.name for c in lookup.companies]
+            kind="ask_company",
+            candidates=[c.name for c in lookup.companies],
+            usage=NO_CALLS,
         )
     company_ids = [c.id for c in lookup.companies]
     ranked = await search(
@@ -171,48 +177,87 @@ async def answer_from_sources(
     sources the LLM cites and those in the question.
     """
     if not sources:
-        return RagAnswer(kind="not_found")
+        return RagAnswer(kind="not_found", usage=NO_CALLS)
     llm = model.bind(response_format=RESPONSE_FORMAT)
     history: list[BaseMessage] = messages(sources, question)
     problems: list[str] = []
+    replies: list[BaseMessage] = []
     for _ in range(2):
         reply = await llm.ainvoke(history)
+        replies.append(reply)
         parsed = LlmAnswer.model_validate_json(reply.text)
         if not parsed.found:
-            return RagAnswer(kind="not_found", problems=problems)
+            return RagAnswer(
+                kind="not_found", problems=problems, usage=usage_of(replies)
+            )
         cited = [source for source in sources if source.id in parsed.sources]
         printed = numbers_in(question).union(
             *(numbers_in(source.text) for source in cited)
         )
-        try:
-            value = _value(parsed, printed)
-        except FormulaError as error:
-            problems.append(f"formula: {error}")
-            retry = retry_formula(error)
-        else:
-            text = parsed.answer
-            if value is not None:
-                rounded = value.quantize(Decimal("0.01"), ROUND_HALF_UP)
-                text = text.replace(RESULT, f"{rounded:,}")
-            unsupported = unsupported_numbers(text, printed, value)
-            if not unsupported:
-                return RagAnswer(
-                    kind="answer",
-                    text=text,
-                    unit=parsed.unit,
-                    formula=parsed.formula,
-                    value=value,
-                    number=parsed.number,
-                    sources=cited,
-                    problems=problems,
-                )
-            problems.append("unsupported: " + ", ".join(map(str, unsupported)))
-            retry = retry_unsupported(unsupported)
-        history = [*history, reply, retry]
-    return RagAnswer(kind="sources_only", sources=list(sources), problems=problems)
+        checked = check_answer(parsed, cited, printed)
+        if isinstance(checked, RagAnswer):
+            return replace(checked, problems=problems, usage=usage_of(replies))
+        problems.append(checked.problem)
+        history = [*history, reply, checked.retry]
+    return RagAnswer(
+        kind="sources_only",
+        sources=list(sources),
+        problems=problems,
+        usage=usage_of(replies),
+    )
 
 
-def _value(parsed: LlmAnswer, printed: set[Decimal]) -> Decimal | None:
+@dataclass(frozen=True)
+class FailedCheck:
+    """Why an answer failed its check, and the message that asks for another."""
+
+    problem: str
+    retry: HumanMessage
+
+
+def check_answer(
+    parsed: LlmAnswer,
+    cited: Sequence[Source],
+    printed: Collection[Decimal],
+    calculated: Collection[Decimal] = (),
+) -> RagAnswer | FailedCheck:
+    """The found answer with its formula's value filled in, if the calculator
+    and the guard accept it.
+
+    printed: the numbers the formula and the answer may use. calculated:
+    results calculated before, unrounded; a number in the answer may also be
+    one of them, rounded to the decimals it shows.
+    """
+    try:
+        value = _value(parsed, printed)
+    except FormulaError as error:
+        return FailedCheck(f"formula: {error}", retry_formula(error))
+    text = parsed.answer
+    if value is not None:
+        rounded = value.quantize(Decimal("0.01"), ROUND_HALF_UP)
+        text = text.replace(RESULT, f"{rounded:,}")
+    unsupported = [
+        number
+        for number in unsupported_numbers(text, printed, value)
+        if not any(rounds_to(result, number) for result in calculated)
+    ]
+    if unsupported:
+        return FailedCheck(
+            "unsupported: " + ", ".join(map(str, unsupported)),
+            retry_unsupported(unsupported),
+        )
+    return RagAnswer(
+        kind="answer",
+        text=text,
+        unit=parsed.unit,
+        formula=parsed.formula,
+        value=value,
+        number=parsed.number,
+        sources=list(cited),
+    )
+
+
+def _value(parsed: LlmAnswer, printed: Collection[Decimal]) -> Decimal | None:
     if parsed.formula:
         return calculate(parsed.formula, printed)
     if RESULT in parsed.answer:
