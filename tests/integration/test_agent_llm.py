@@ -4,15 +4,18 @@ with FakeTei; run with pytest -m llm."""
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 import pytest
 from helpers import FakeTei, add_company, add_document, in_transaction
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import RetrievalSettings, Settings
+from financial_rag.db.models import Company, CompanyMetric, Document
 from financial_rag.db.session import create_engine, create_sessionmaker
-from financial_rag.query.agent import AgentAnswer, ask_agent
+from financial_rag.query.agent import AgentAnswer, ToolCall, ask_agent
 from financial_rag.query.llm import chat_model
 
 # Not integration: CI runs those and has no model.
@@ -108,3 +111,42 @@ def test_a_comparison_reads_both_companies(reports: Reports) -> None:
     assert "Globex" in result.answer.text
     texts = [source.text for source in result.answer.sources]
     assert SALES in texts and GLOBEX in texts
+
+
+def test_a_question_about_all_companies_calls_query_metrics(reports: Reports) -> None:
+    async def add(session: AsyncSession) -> None:
+        rows = await session.execute(
+            select(Company.id, Company.name, Document.id).join(
+                Document, Document.company_id == Company.id
+            )
+        )
+        equity = {"Acme Corp": -6_003, "Globex": 8_735}
+        for company_id, name, document_id in rows:
+            session.add(
+                CompanyMetric(
+                    metric="equity_total",
+                    fiscal_year=2022,
+                    company_id=company_id,
+                    value=Decimal(equity[name]) * 1_000_000,
+                    unit="USD",
+                    method="reported",
+                    document_id=document_id,
+                    page=1,
+                )
+            )
+
+    in_transaction(reports.settings, add)
+
+    result = ask(reports, "Which companies had negative equity in 2022?")
+
+    assert result.answer.kind == "all_companies", result
+    assert result.tool_calls[-1] == ToolCall(
+        "query_metrics",
+        {
+            "metric": "equity_total",
+            "fiscal_year": 2022,
+            "comparison": "<",
+            "limit_millions": 0,
+        },
+    ), result.tool_calls
+    assert "1 of 2 companies match" in result.answer.text

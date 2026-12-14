@@ -135,7 +135,7 @@ def test_import_reads_the_metadata_file(
 ) -> None:
     file = tmp_path / "metadata.csv"
     file.write_text(
-        "file_path,company,title,report_year\na.pdf,Muster AG,,2024\n",
+        "file_path,company,title,report_year,doc_type\na.pdf,Muster AG,,2024,\n",
         encoding="utf-8",
     )
 
@@ -370,7 +370,7 @@ def test_benchmarks_metadata_writes_one_file_per_dataset(
         for name in ("finqa", "tatdqa", "financebench")
     ]
     assert (root / "tatdqa.metadata.csv").read_text(encoding="utf-8") == (
-        "file_path,company,title,report_year\ntatdqa.pdf,tatdqa Inc.,,\n"
+        "file_path,company,title,report_year,doc_type\ntatdqa.pdf,tatdqa Inc.,,,\n"
     )
 
 
@@ -829,3 +829,50 @@ def test_eval_judge_labels_draws_from_dev_only() -> None:
 
     assert result.exit_code == 2
     assert "No such option: --split" in result.output
+
+
+def test_sec_download_needs_the_sec_user_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    requested: list[str] = []
+    monkeypatch.setattr(cli, "download_sec", lambda *args: requested.append("sec"))
+
+    result = runner.invoke(cli.app, ["benchmarks", "sec-download"])
+
+    assert result.exit_code == 1
+    assert "SEC_USER_AGENT" in result.stderr
+    assert requested == []
+
+
+def test_eval_all_companies_stops_without_the_sec_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = REPO_CONFIG.parents[1]
+    monkeypatch.setattr(cli, "FINANCEBENCH_CIKS", repo / cli.FINANCEBENCH_CIKS)
+    monkeypatch.setattr(cli, "FINANCEBENCH_SPLITS", repo / cli.FINANCEBENCH_SPLITS)
+    started: list[str] = []
+    monkeypatch.setattr(
+        cli, "_evaluate_all_companies", lambda *args: started.append("run")
+    )
+
+    result = runner.invoke(cli.app, ["eval", "all-companies"])
+
+    assert result.exit_code == 1
+    assert "financial-rag benchmarks sec-download" in result.stderr
+    assert started == []
+
+
+def test_eval_all_companies_rejects_an_unknown_run() -> None:
+    result = runner.invoke(cli.app, ["eval", "all-companies", "--run", "fixed-rag"])
+
+    assert result.exit_code == 1
+    assert "No such run: fixed-rag" in result.stderr
+
+
+def test_the_all_companies_report_without_results(tmp_path: Path) -> None:
+    result = runner.invoke(cli.app, ["eval", "all-companies-report"])
+
+    assert result.exit_code == 0
+    [report] = tmp_path.rglob("all_companies_dev.md")
+    assert "No runs yet." in report.read_text(encoding="utf-8")

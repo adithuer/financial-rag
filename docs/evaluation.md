@@ -257,6 +257,8 @@ git clone <repository> && cd financial-rag && git checkout <commit>
 uv sync --locked
 # .env as on the laptop (POSTGRES_*, API_KEY, WEBUI_SECRET_KEY), plus:
 echo "TEI_GPU=121" >> .env      # TEI's image for the GB10 (compose.gpu.yaml)
+# For step 23 only: the SEC asks for a name and an email in each request.
+echo 'SEC_USER_AGENT="<name> <email>"' >> .env
 GPU=1 make models               # Docling's, TEI's and Ollama's model files
 GPU=1 make up
 ```
@@ -287,7 +289,7 @@ tmux new -s eval-dev 'bash scripts/eval_dev.sh; exec bash'
 tmux new -s eval-test 'bash scripts/eval_test.sh; exec bash'   # once, after dev
 ```
 
-- **`eval_dev.sh`:** step 17's runs, then step 18's, then step 20's answers (`scripts/eval_answers.py`, below). `eval retrieval` refuses a run a dataset doesn't have, so step 17's two heading runs have their own command with `--datasets financebench`. Running the script again repeats every run; for one step only, run its lines alone.
+- **`eval_dev.sh`:** step 17's runs, then step 18's, then step 20's answers (`scripts/eval_answers.py`, below), the judges, and step 23's questions about all companies (`scripts/eval_all_companies.py`, below). `eval retrieval` refuses a run a dataset doesn't have, so step 17's two heading runs have their own command with `--datasets financebench`. Running the script again repeats every run; for one step only, run its lines alone.
 - **`eval_test.sh`:** step 17's `baseline` with the settings chosen on dev, then step 18's `reranker`, compared with it, then step 20's answers with the instruct model. Keep `retrieval.reranker: false` while it runs; otherwise `baseline` already uses the reranker, and the two runs are the same.
 - **Watching:** `exec bash` keeps the window open at the end; Ctrl+B D leaves it running, and `tmux attach -t eval-dev` returns to it.
 - **A new step** adds its commands at the end of both scripts, under a comment saying what they test.
@@ -482,3 +484,34 @@ uv run financial-rag jobs import .data/eval/jobs/sample
 - **`jobs import`** accepts the results only if `input.jsonl` is unchanged since the export and `run.json` belongs to it. Every request needs exactly one successful result line; lines may come in any order.
 - **Without our package on the cluster,** `vllm run-batch -i input.jsonl -o results.jsonl --model <model>` reads the same input and writes the same result lines. `run.json` then has to be written separately; a script for that follows once the cluster's setup is known.
 - **The sample's answers are empty:** `qwen3:4b` spends its 256 tokens on thinking. The sample only tests the files; step 19 sets up the LLM.
+
+## Questions about all companies
+
+`financial-rag eval all-companies` asks eight fixed questions about fiscal year 2022, such as "Which companies had negative equity in fiscal year 2022?", within a split's companies. Test is the test half of `evals/datasets/financebench_splits.yaml`; dev is every other company of `evals/datasets/financebench_ciks.yaml` (22). The SEC's values give the expected answers. Only the evaluation reads them; the system reads its values from the PDFs.
+
+| Run | What it does |
+| --- | --- |
+| `query-metrics` | `metrics load` for the split's companies, then `query_metrics` with each question's correct arguments |
+| `check-each-company` | `check_each_company` with the correct arguments: one LLM call per company and question |
+| `agent` | the agent with the question's wording and both tools; uses the `company_metrics` that `query-metrics` loaded |
+
+Results go to `.data/eval/all_companies/<split>/<model>/<run>.jsonl` and `.json`. The report, `.data/eval/all_companies_<split>.md`, shows each run's precision and recall of the matches, correct values, missing companies, LLM calls and time; the agent's choices; how total equity was found against the SEC; and the companies where a run differs from the SEC, for the hand check. `financial-rag eval all-companies-report` rewrites it without answering anything. A company a run couldn't read counts as a missed match, never as a correct "no".
+
+The SEC's company facts come from `financial-rag benchmarks sec-download`, into `.data/benchmarks/sec/`. It needs `SEC_USER_AGENT` in `.env`, a name and an email, which the SEC asks of every automated client. It checks each company's name at the SEC against the CIK file and saves no file whose name differs.
+
+### On a DGX Spark
+
+Prepared as for the retrieval evaluation (above), with `SEC_USER_AGENT` in `.env`, after `scripts/eval_answers.py` has built FinanceBench's database, in `tmux`:
+
+```bash
+uv run python scripts/eval_all_companies.py            # --dry-run prints the commands
+```
+
+1. **Checks, benchmark data and the SEC's company facts;** files already there aren't downloaded again.
+2. **FinanceBench's database:** `db upgrade` adds `company_metrics`, and `import` marks the annual reports (`doc_type`); the workers only have work if the import found new PDFs.
+3. **Ollama** with the instruct model and its context.
+4. **`eval all-companies`** runs `query-metrics`, `check-each-company` and `agent`, and writes the report.
+5. **Packing:** `.data/eval/all-companies-<split>-<host>-<time>.tar.gz` holds the report, the results and the logs (`.data/eval/all-companies-runs/<split>-<time>/`). Unpack it in the laptop's `.data/eval/`.
+
+- **Running it again** repeats every run, `metrics load` included; `--run agent` runs only the agent, on the metrics already loaded.
+- **Test, once, after dev is approved:** `--split test`.

@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     benchmarks_root: Path
     # Evaluation reports; created on the first write.
     eval_root: Path
+    # Only `benchmarks sec-download` needs it: the SEC asks for a name and an email
+    # address in the User-Agent of every request.
+    sec_user_agent: str | None = None
     # The same variables Compose uses to create the database, so each is set once.
     postgres_user: str
     postgres_password: SecretStr

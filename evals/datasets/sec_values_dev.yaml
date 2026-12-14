@@ -1,0 +1,207 @@
+# The SEC's expected values for step 23, checked by hand against the
+# companies' 10-K PDFs (dev only).
+#
+# Why: the expected answers of the questions about all companies come from
+# the companies' own XBRL tagging, picked by evaluation/sec.py's rules. Each
+# entry asks: does the 10-K PDF print the SEC's value for the metric and
+# fiscal year?
+# - right: it prints it, within 1 million or 0.1%.
+# - wrong_value: another row, column or year.
+# - scale: off by thousands or millions.
+# - method: for equity_total, the SEC rule's way (reported, calculated,
+#   parent) doesn't match the balance sheet.
+# - not_in_pdf: the PDF doesn't show the value.
+# - missing_at_sec: the SEC rules give no value, but the PDF prints one.
+# - ambiguous: more than one line could be meant.
+# sec_value: whole USD. printed: in millions, as the PDF prints it; page: the
+# PDF's page, counted from 1.
+#
+# Drawn on 2026-12-14: the 22 dev companies (every company of the CIK file
+# outside the test half), in the CIK file's order, times equity_total,
+# equity_parent, net_income and total_assets, in this order: 88 pairs, 20 of
+# them with random.Random(20261214).sample(). The seed was fixed before the
+# draw. Every dev company the rules mark as special (unclear, no 10-K for
+# 2022, a metric left out) would be added; there was none.
+# Labelled by Claude on 2026-12-14 from the PDFs' text (pypdfium2); not yet
+# reviewed by a person.
+
+- company: "Amazon"
+  metric: total_assets
+  sec_value: 462675000000
+  sec_method: null
+  accession: "0001018724-23-000004"
+  printed: "462,675"
+  page: 39
+  label: right
+  reason: "Total assets on the balance sheet; the 2022 column is the second, after 2021."
+- company: "Corning"
+  metric: total_assets
+  sec_value: 29499000000
+  sec_method: null
+  accession: "0001437749-23-003123"
+  printed: "29,499"
+  page: 60
+  label: right
+  reason: "Total Assets on the balance sheet, 2022 column."
+- company: "Intel"
+  metric: total_assets
+  sec_value: 182103000000
+  sec_method: null
+  accession: "0000050863-23-000006"
+  printed: "182,103"
+  page: 80
+  label: right
+  reason: "Total assets on the balance sheet, 2022 column."
+- company: "Amazon"
+  metric: equity_parent
+  sec_value: 146043000000
+  sec_method: null
+  accession: "0001018724-23-000004"
+  printed: "146,043"
+  page: 39
+  label: right
+  reason: "Total stockholders' equity on the balance sheet; the 2022 column is the second, after 2021."
+- company: "Activision Blizzard"
+  metric: equity_total
+  sec_value: 19243000000
+  sec_method: parent
+  accession: "0001628280-23-004842"
+  printed: "19,243"
+  page: 67
+  label: right
+  reason: "Total shareholders' equity on the balance sheet; the sheet shows no non-controlling interests, so total equity equals it, as the rule's method parent says."
+- company: "CVS Health"
+  metric: net_income
+  sec_value: 4149000000
+  sec_method: null
+  accession: "0000064803-23-000009"
+  printed: "4,149"
+  page: 108
+  label: right
+  reason: "Net income attributable to CVS Health in the income statement, 2022 column; with non-controlling interests, net income is 4,165."
+- company: "Apple"
+  metric: equity_parent
+  sec_value: 50672000000
+  sec_method: null
+  accession: "0000320193-22-000108"
+  printed: "50,672"
+  page: 34
+  label: right
+  reason: "Total shareholders' equity on the balance sheet at September 24, 2022, Apple's fiscal year end."
+- company: "eBay"
+  metric: total_assets
+  sec_value: 20850000000
+  sec_method: null
+  accession: "0001065088-23-000006"
+  printed: "20,850"
+  page: 58
+  label: right
+  reason: "Total assets on the balance sheet, 2022 column."
+- company: "Amazon"
+  metric: net_income
+  sec_value: -2722000000
+  sec_method: null
+  accession: "0001018724-23-000004"
+  printed: "(2,722)"
+  page: 37
+  label: right
+  reason: "Net income (loss) in the income statement, 2022 column (the third); a net loss."
+- company: "Corning"
+  metric: net_income
+  sec_value: 1316000000
+  sec_method: null
+  accession: "0001437749-23-003123"
+  printed: "1,316"
+  page: 58
+  label: right
+  reason: "Net income attributable to Corning Incorporated in the income statement, 2022 column."
+- company: "Oracle"
+  metric: net_income
+  sec_value: 6717000000
+  sec_method: null
+  accession: "0001564590-22-023675"
+  printed: "6,717"
+  page: 69
+  label: right
+  reason: "Net income in the income statement for the fiscal year ended May 31, 2022."
+- company: "Activision Blizzard"
+  metric: total_assets
+  sec_value: 27383000000
+  sec_method: null
+  accession: "0001628280-23-004842"
+  printed: "27,383"
+  page: 67
+  label: right
+  reason: "Total assets on the balance sheet, 2022 column."
+- company: "Verizon"
+  metric: total_assets
+  sec_value: 379680000000
+  sec_method: null
+  accession: "0000732712-23-000012"
+  printed: "379,680"
+  page: 56
+  label: right
+  reason: "Total assets on the balance sheet, 2022 column."
+- company: "AMD"
+  metric: total_assets
+  sec_value: 67580000000
+  sec_method: null
+  accession: "0000002488-23-000047"
+  printed: "67,580"
+  page: 56
+  label: right
+  reason: "Total assets on the balance sheet, 2022 column."
+- company: "Amcor"
+  metric: total_assets
+  sec_value: 17426000000
+  sec_method: null
+  accession: "0001748790-22-000024"
+  printed: "17,426"
+  page: 51
+  label: right
+  reason: "Total assets on the balance sheet at June 30, 2022, Amcor's fiscal year end."
+- company: "Amcor"
+  metric: net_income
+  sec_value: 805000000
+  sec_method: null
+  accession: "0001748790-22-000024"
+  printed: "805"
+  page: 49
+  label: right
+  reason: "Net income attributable to Amcor plc in the income statement for the fiscal year ended June 30, 2022."
+- company: "Paypal"
+  metric: net_income
+  sec_value: 2419000000
+  sec_method: null
+  accession: "0001633917-23-000033"
+  printed: "2,419"
+  page: 62
+  label: right
+  reason: "Net income (loss) in the income statement, 2022 column; PayPal has no non-controlling interests in it."
+- company: "PG&E Corporation"
+  metric: equity_parent
+  sec_value: 22823000000
+  sec_method: null
+  accession: "0001004980-23-000029"
+  printed: "22,823"
+  page: 101
+  label: right
+  reason: "Total shareholders' equity on the balance sheet; total equity with the subsidiary's preferred stock is 23,075."
+- company: "Nike"
+  metric: net_income
+  sec_value: 6046000000
+  sec_method: null
+  accession: "0000320187-22-000038"
+  printed: "6,046"
+  page: 58
+  label: right
+  reason: "Net income in the income statement for the fiscal year ended May 31, 2022."
+- company: "Lockheed Martin"
+  metric: equity_total
+  sec_value: 9266000000
+  sec_method: reported
+  accession: "0000936468-23-000009"
+  printed: "9,266"
+  page: 67
+  label: right
+  reason: "The balance sheet (page 65) prints total stockholders' equity 9,266; the statement of equity shows non-controlling interests as none and total equity 9,266."

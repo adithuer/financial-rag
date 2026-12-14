@@ -10,7 +10,7 @@ from financial_rag.ingestion.metadata import (
     write_metadata,
 )
 
-HEADER = "file_path,company,title,report_year\n"
+HEADER = "file_path,company,title,report_year,doc_type\n"
 
 
 def write(tmp_path: Path, text: str, encoding: str = "utf-8") -> Path:
@@ -23,15 +23,16 @@ def test_valid_file_is_read(tmp_path: Path) -> None:
     file = write(
         tmp_path,
         HEADER
-        + "de_basic.pdf,Muster AG,Bilanz per 31. Dezember 2024,2024\n"
+        + "de_basic.pdf,Muster AG,Bilanz per 31. Dezember 2024,2024,annual\n"
         + "\n"
-        + 'en/group.pdf,"Example Holdings, Inc.",,\n',
+        + 'en/group.pdf,"Example Holdings, Inc.",,,\n',
     )
     assert read_metadata(file) == {
         "de_basic.pdf": DocumentMetadata(
             company="Muster AG",
             title="Bilanz per 31. Dezember 2024",
             report_year=2024,
+            doc_type="annual",
         ),
         "en/group.pdf": DocumentMetadata(company="Example Holdings, Inc."),
     }
@@ -40,16 +41,17 @@ def test_valid_file_is_read(tmp_path: Path) -> None:
 def test_columns_in_any_order_and_spaces_around_values(tmp_path: Path) -> None:
     file = write(
         tmp_path,
-        "report_year, company ,file_path,title\n 2023 , Muster AG , a.pdf ,\n",
+        "doc_type,report_year, company ,file_path,title\n"
+        " 10q , 2023 , Muster AG , a.pdf ,\n",
     )
     assert read_metadata(file) == {
-        "a.pdf": DocumentMetadata(company="Muster AG", report_year=2023)
+        "a.pdf": DocumentMetadata(company="Muster AG", report_year=2023, doc_type="10q")
     }
 
 
 def test_byte_order_mark_is_ignored(tmp_path: Path) -> None:
     """Excel's "CSV UTF-8" starts the file with one."""
-    file = write(tmp_path, HEADER + "a.pdf,Bäckerei Sonnenkorn AG,,\n", "utf-8-sig")
+    file = write(tmp_path, HEADER + "a.pdf,Bäckerei Sonnenkorn AG,,,\n", "utf-8-sig")
     assert read_metadata(file) == {
         "a.pdf": DocumentMetadata(company="Bäckerei Sonnenkorn AG")
     }
@@ -61,10 +63,11 @@ def test_byte_order_mark_is_ignored(tmp_path: Path) -> None:
         "",
         "file_path,company,report_year\n",
         "file_path,company,title,report year\n",
-        "file_path,company,title,report_year,aliases\n",
-        "file_path,company,company,title,report_year\n",
+        "file_path,company,title,report_year,doc_type,aliases\n",
+        "file_path,company,company,title,report_year,doc_type\n",
+        "file_path,company,title,report_year\n",
     ],
-    ids=["empty file", "missing", "misspelt", "unknown", "twice"],
+    ids=["empty file", "missing", "misspelt", "unknown", "twice", "no doc_type"],
 )
 def test_wrong_columns_are_rejected(tmp_path: Path, header: str) -> None:
     with pytest.raises(ValueError, match="the columns must be"):
@@ -75,11 +78,12 @@ def test_all_problems_are_reported_with_their_line(tmp_path: Path) -> None:
     file = write(
         tmp_path,
         HEADER
-        + "a.pdf,,,2024\n"
-        + "b.pdf,Muster AG,,20x4\n"
-        + "a.pdf,Muster AG,,\n"
-        + "c.pdf,Muster AG,\n"
-        + ",Muster AG,,\n",
+        + "a.pdf,,,2024,\n"
+        + "b.pdf,Muster AG,,20x4,\n"
+        + "a.pdf,Muster AG,,,\n"
+        + "c.pdf,Muster AG,,\n"
+        + ",Muster AG,,,\n"
+        + "d.pdf,Muster AG,,,annual\n",
     )
     with pytest.raises(ValueError) as error:
         read_metadata(file)
@@ -87,8 +91,11 @@ def test_all_problems_are_reported_with_their_line(tmp_path: Path) -> None:
     assert "line 2, company: String should have at least 1 character" in message
     assert "line 3, report_year: Input should be a valid integer" in message
     assert "line 4: file_path a.pdf is already on line 2" in message
-    assert "line 5: 3 cells, expected 4" in message
+    assert "line 5: 4 cells, expected 5" in message
     assert "line 6, file_path: empty" in message
+    assert "line 7, doc_type: Value error, an annual report needs a report_year" in (
+        message
+    )
 
 
 COMPANIES_HEADER = "company,aliases\n"
@@ -135,7 +142,9 @@ def test_companies_file_problems_are_reported_with_their_line(tmp_path: Path) ->
 
 def test_written_metadata_reads_back_the_same(tmp_path: Path) -> None:
     rows = {
-        "b/2.pdf": DocumentMetadata(company="Example Holdings, Inc.", report_year=2023),
+        "b/2.pdf": DocumentMetadata(
+            company="Example Holdings, Inc.", report_year=2023, doc_type="annual"
+        ),
         "a/1.pdf": DocumentMetadata(
             company="Bäckerei Sonnenkorn AG", title="Bilanz per 31. Dezember 2024"
         ),

@@ -89,7 +89,7 @@ class Document(Base):
     )
     title: Mapped[str | None]
     report_year: Mapped[int | None]
-    # Filled by extraction, after the importer has created the row.
+    # From the metadata CSV; "annual" marks an annual report (step 23).
     doc_type: Mapped[str | None]
     report_date: Mapped[date | None]
     scope: Mapped[str | None]
@@ -213,6 +213,45 @@ class Chunk(Base):
     # Searched exactly, without an index (step 16); HNSW only if exact search
     # turns out too slow.
     embedding: Mapped[list[float] | None] = mapped_column(VECTOR(EMBEDDING_DIM))
+
+
+class CompanyMetric(Base):
+    """A metric of a company's fiscal year, read from its annual report (step
+    23). query_metrics reads it with fixed SQL.
+
+    equity_noncontrolling is stored so that a company whose total equity
+    doesn't equal shareholders' equity plus non-controlling interests can be
+    shown with all three values; the LLM can't ask for it.
+    """
+
+    __tablename__ = "company_metrics"
+
+    # Key in this order: query_metrics filters by metric and year.
+    metric: Mapped[str] = mapped_column(primary_key=True)
+    # The annual report's year, as the metadata CSV gives it.
+    fiscal_year: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Indexed of its own: metrics load replaces a company's rows.
+    company_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    # numeric without precision: exact, any size, in whole units: the
+    # report's scale, such as "in millions", is applied.
+    value: Mapped[Decimal]
+    # The currency as printed, such as USD or CHF.
+    unit: Mapped[str]
+    # reported: read from the report. calculated: shareholders' equity plus
+    # non-controlling interests. parent: neither a total nor non-controlling
+    # interests reported, so total equity equals shareholders' equity.
+    method: Mapped[str]
+    # The annual report; calculated and parent values come from its other rows.
+    document_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    # The page the value is printed on; empty for calculated and parent.
+    page: Mapped[int | None]
 
 
 class ReviewItem(Base):

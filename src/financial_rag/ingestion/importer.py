@@ -18,7 +18,7 @@ from financial_rag.ingestion.documents import (
     SUPERSEDED,
     file_sha256,
 )
-from financial_rag.ingestion.metadata import DocumentMetadata, company_ids
+from financial_rag.ingestion.metadata import ANNUAL, DocumentMetadata, company_ids
 from financial_rag.ingestion.queue import enqueue
 
 logger = logging.getLogger(__name__)
@@ -140,6 +140,20 @@ async def import_archive(
             "different metadata for files with the same content:\n"
             + "\n".join(conflicts)
         )
+    # By content, so copies of one report don't count twice.
+    annual: dict[tuple[str, int | None], list[str]] = defaultdict(list)
+    for sha256, entry in rows_by_hash.items():
+        if entry.doc_type == ANNUAL:
+            annual[entry.company, entry.report_year].append(paths_by_hash[sha256][0])
+    several = [
+        f"{company} {year}: {', '.join(paths)}"
+        for (company, year), paths in sorted(annual.items())
+        if len(paths) > 1
+    ]
+    if several:
+        raise ValueError(
+            "more than one annual report for a company and year:\n" + "\n".join(several)
+        )
     without_file = sorted(metadata.keys() - files.keys())
     if without_file:
         logger.warning(
@@ -178,6 +192,7 @@ async def import_archive(
                 company_changed.append(document)
             document.company_id = ids[row.company]
             document.title, document.report_year = row.title, row.report_year
+            document.doc_type = row.doc_type
             counts["with_metadata"] += 1
         if len(paths) > 1:
             skipped = [path for path in paths if path != document.file_path]

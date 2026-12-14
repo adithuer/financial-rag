@@ -31,3 +31,8 @@ uv run python scripts/eval_answers.py --split dev
 # The judges of FinanceBench's text answers: gpt-oss:20b and the
 # instruct model.
 uv run python scripts/eval_judge.py --split dev
+
+# Questions about all companies (step 23): metrics load and query_metrics,
+# check_each_company and the agent, against the SEC's values. Needs
+# SEC_USER_AGENT in .env.
+uv run python scripts/eval_all_companies.py --split dev

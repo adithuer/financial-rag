@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal
 
 import httpx
 import typer
+import yaml
 from alembic import command
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
@@ -34,6 +35,27 @@ from financial_rag.db.session import (
 )
 from financial_rag.evaluation.agent_report import DATASETS as AGENT_DATASETS
 from financial_rag.evaluation.agent_report import agent_report
+from financial_rag.evaluation.all_companies import (
+    RUNS as ALL_COMPANIES_RUNS,
+)
+from financial_rag.evaluation.all_companies import (
+    AllCompaniesResult,
+    AllCompaniesRunInfo,
+    Expected,
+    Scope,
+    company_ids,
+    expected_answers,
+    load_sec_checks,
+    read_sec_values,
+    run_agent,
+    run_check_each_company,
+    run_query_metrics,
+    split_companies,
+)
+from financial_rag.evaluation.all_companies_report import (
+    all_companies_report,
+    read_all_companies_runs,
+)
 from financial_rag.evaluation.answers import (
     AGENT_RUNS,
     ANSWER_DATASETS,
@@ -58,9 +80,11 @@ from financial_rag.evaluation.answers_report import (
 )
 from financial_rag.evaluation.benchmark_report import benchmark_report, summary
 from financial_rag.evaluation.benchmarks import (
+    FINANCEBENCH_CIKS,
     FINANCEBENCH_SPLITS,
     METADATA_DATASETS,
     PAGE_BREAKS,
+    FinancebenchSplits,
     Question,
     benchmark_counts,
     benchmark_metadata,
@@ -114,6 +138,8 @@ from financial_rag.evaluation.retrieval import (
     retrieval_report,
     variant_file,
 )
+from financial_rag.evaluation.sec import SEC_FOLDER, read_ciks
+from financial_rag.evaluation.sec import download as download_sec
 from financial_rag.ingestion.importer import ImportResult, import_archive
 from financial_rag.ingestion.metadata import (
     CompaniesResult,
@@ -125,6 +151,8 @@ from financial_rag.ingestion.metadata import (
     read_metadata,
     write_metadata,
 )
+from financial_rag.ingestion.metrics import METRICS, load_metrics
+from financial_rag.ingestion.metrics import LoadResult as MetricsResult
 from financial_rag.ingestion.queue import run_worker
 from financial_rag.ingestion.reference import (
     LoadResult,
@@ -157,6 +185,10 @@ eval_app = typer.Typer(
     no_args_is_help=True, help="Evaluate the pipeline's stages on the benchmarks."
 )
 app.add_typer(eval_app, name="eval")
+metrics_app = typer.Typer(
+    no_args_is_help=True, help="Company metrics read from the annual reports."
+)
+app.add_typer(metrics_app, name="metrics")
 
 # Relative to the working directory, like conf/config.yaml.
 CONCEPTS_FILE = Path("reference_data/concepts.yaml")
@@ -330,6 +362,28 @@ def benchmarks_download(ctx: typer.Context) -> None:
         download(settings.benchmarks_root, client)
 
 
+@benchmarks_app.command("sec-download")
+def benchmarks_sec_download(ctx: typer.Context) -> None:
+    """Download the SEC's company facts of FinanceBench's companies into
+    benchmarks_root/sec, the expected values of step 23; safe to run again."""
+    settings: Settings = ctx.obj
+    if settings.sec_user_agent is None:
+        typer.echo('SEC error: set SEC_USER_AGENT="<name> <email>" in .env.', err=True)
+        raise typer.Exit(code=1)
+    try:
+        companies = read_ciks(FINANCEBENCH_CIKS)
+        headers = {"User-Agent": settings.sec_user_agent}
+        with httpx.Client(timeout=60, headers=headers) as client:
+            result = download_sec(
+                companies, settings.benchmarks_root / SEC_FOLDER, client
+            )
+    except (OSError, ValueError, httpx.HTTPError) as error:
+        # ValueError includes pydantic's ValidationError.
+        typer.echo(f"SEC error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"{result.downloaded} downloaded, {result.present} already there")
+
+
 @benchmarks_app.command("report")
 def benchmarks_report(ctx: typer.Context) -> None:
     """Write a report on the downloaded benchmark data to eval_root/benchmarks.md."""
@@ -499,6 +553,50 @@ def _check_embeddings(settings: Settings) -> None:
     """Raise httpx.HTTPError unless the embeddings service reports itself healthy."""
     with httpx.Client(base_url=settings.embeddings.url, timeout=10) as client:
         client.get("/health").raise_for_status()
+
+
+async def _load_metrics(settings: Settings) -> MetricsResult:
+    engine = create_engine(settings)
+    try:
+        async with (
+            httpx.AsyncClient(
+                base_url=settings.embeddings.url,
+                timeout=settings.embeddings.timeout_seconds,
+            ) as tei,
+            httpx.AsyncClient(
+                base_url=settings.reranker.url,
+                timeout=settings.reranker.timeout_seconds,
+            ) as reranker,
+        ):
+            return await load_metrics(
+                create_sessionmaker(engine),
+                tei,
+                reranker,
+                chat_model(settings.llm),
+                settings,
+            )
+    finally:
+        await engine.dispose()
+
+
+@metrics_app.command("load")
+def metrics_load(ctx: typer.Context) -> None:
+    """Read each metric from every processed annual report into
+    company_metrics, replacing the company's values for that year; safe to
+    run again."""
+    result = asyncio.run(_load_metrics(ctx.obj))
+    typer.echo(f"{result.reports} annual reports, {result.llm_calls} LLM calls")
+    for metric in METRICS:
+        counts = result.extracted[metric]
+        typer.echo(
+            f"{metric}: {result.stored[metric]} stored; read: {counts['found']} "
+            f"found, {counts['not_found']} not found, {counts['unclear']} unclear"
+        )
+    methods = ("reported", "calculated", "parent")
+    typer.echo(
+        "equity_total by method: "
+        + ", ".join(f"{result.stored[f'equity_total {m}']} {m}" for m in methods)
+    )
 
 
 @app.command("worker")
@@ -968,6 +1066,160 @@ def _write_agent_report(settings: Settings, split: str) -> None:
         encoding="utf-8",
     )
     typer.echo(f"Report: {report}")
+
+
+@eval_app.command("all-companies")
+def eval_all_companies(
+    ctx: typer.Context,
+    split: Annotated[
+        Literal["dev", "test"],
+        typer.Option(help="Test only once, with the chosen settings."),
+    ] = "dev",
+    run: Annotated[
+        list[str] | None,
+        typer.Option(help="Only this run; repeat it for several. Without it, all."),
+    ] = None,
+) -> None:
+    """Answer the questions about all companies within the split's companies,
+    with each run and the configured LLM; the SEC's values are the expected
+    answers. Writes eval_root/all_companies/<split>/<model>/<run>.jsonl and
+    .json. The agent run reads the company_metrics query-metrics loads."""
+    settings: Settings = ctx.obj
+    unknown = sorted(set(run or ()) - set(ALL_COMPANIES_RUNS))
+    if unknown:
+        typer.echo(
+            f"No such run: {', '.join(unknown)}. Runs: {', '.join(ALL_COMPANIES_RUNS)}",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    runs = [each for each in ALL_COMPANIES_RUNS if not run or each in run]
+    try:
+        ciks = read_ciks(FINANCEBENCH_CIKS)
+        splits = FinancebenchSplits.model_validate(
+            yaml.safe_load(FINANCEBENCH_SPLITS.read_text(encoding="utf-8"))
+        )
+        companies = split_companies(ciks, splits, split)
+        sec = read_sec_values(settings.benchmarks_root / SEC_FOLDER, ciks, companies)
+    except (OSError, ValueError) as error:
+        typer.echo(f"Evaluation data error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    folder = (
+        settings.eval_root / "all_companies" / split / model_folder(settings.llm.model)
+    )
+    try:
+        asyncio.run(
+            _evaluate_all_companies(
+                settings, split, companies, expected_answers(sec), runs, folder
+            )
+        )
+    except (ValueError, OperationalError) as error:
+        reason = error.orig if isinstance(error, OperationalError) else error
+        typer.echo(f"Database {settings.postgres_db}: {reason}", err=True)
+        raise typer.Exit(code=1) from None
+    except httpx.HTTPError as error:
+        typer.echo(f"Service error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"Results: {folder}")
+    _write_all_companies_report(settings, split)
+
+
+@eval_app.command("all-companies-report")
+def eval_all_companies_report(
+    ctx: typer.Context,
+    split: Annotated[Literal["dev", "test"], typer.Option()] = "dev",
+) -> None:
+    """Rewrite eval_root/all_companies_<split>.md from the results so far,
+    without answering anything."""
+    _write_all_companies_report(ctx.obj, split)
+
+
+def _write_all_companies_report(settings: Settings, split: str) -> None:
+    try:
+        runs = read_all_companies_runs(settings.eval_root / "all_companies" / split)
+        checks = load_sec_checks(split)
+    except (ValueError, yaml.YAMLError) as error:
+        typer.echo(f"Report not written: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    report = settings.eval_root / f"all_companies_{split}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(all_companies_report(split, runs, checks), encoding="utf-8")
+    typer.echo(f"Report: {report}")
+
+
+async def _evaluate_all_companies(
+    settings: Settings,
+    split: str,
+    companies: list[str],
+    expected: dict[str, dict[str, Expected]],
+    runs: list[str],
+    folder: Path,
+) -> None:
+    """Each run in turn; its results and info are written when it finishes."""
+    engine = create_engine(settings)
+    sessions = create_sessionmaker(engine)
+    model = chat_model(settings.llm)
+    try:
+        async with (
+            httpx.AsyncClient(
+                base_url=settings.embeddings.url,
+                timeout=settings.embeddings.timeout_seconds,
+            ) as tei,
+            httpx.AsyncClient(
+                base_url=settings.reranker.url,
+                timeout=settings.reranker.timeout_seconds,
+            ) as reranker,
+        ):
+            async with sessions() as session:
+                ids = await company_ids(session, companies)
+            scope = Scope(split, companies, ids, expected)
+            served = await _served_model(settings)
+            commit, uncommitted = _git_commit()
+            for name in runs:
+                started = datetime.now(UTC)
+                results: list[AllCompaniesResult] = []
+
+                def finished(
+                    result: AllCompaniesResult,
+                    name: str = name,
+                    results: list[AllCompaniesResult] = results,
+                ) -> None:
+                    results.append(result)
+                    typer.echo(f"{name}: {result.question}")
+
+                load = None
+                if name == "query-metrics":
+                    start = time.monotonic()
+                    loaded = await run_query_metrics(
+                        sessions, tei, reranker, model, settings, scope, finished
+                    )
+                    load = asdict(loaded) | {"seconds": time.monotonic() - start}
+                else:
+                    each = run_agent if name == "agent" else run_check_each_company
+                    async with sessions() as session:
+                        await each(
+                            session, tei, reranker, model, settings, scope, finished
+                        )
+                _write_jsonl(folder / f"{name}.jsonl", results)
+                info = AllCompaniesRunInfo(
+                    run=name,
+                    split=split,
+                    database=settings.postgres_db,
+                    llm=settings.llm,
+                    retrieval=settings.retrieval,
+                    companies=companies,
+                    started=started,
+                    finished=datetime.now(UTC),
+                    host=platform.node(),
+                    commit=commit,
+                    uncommitted_changes=uncommitted,
+                    model=served,
+                    load=load,
+                )
+                (folder / f"{name}.json").write_text(
+                    info.model_dump_json(indent=2) + "\n", encoding="utf-8"
+                )
+    finally:
+        await engine.dispose()
 
 
 @eval_app.command("judge-labels")

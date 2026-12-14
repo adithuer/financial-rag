@@ -1,9 +1,12 @@
 """The two metadata CSV files: one about documents, one about companies.
 
 The documents CSV has one row per PDF, with the columns file_path, company,
-title and report_year in any order. file_path is relative to archive_root with
-"/", as documents.file_path stores it. Empty title and report_year cells mean
-none. `financial-rag import --metadata` reads it.
+title, report_year and doc_type in any order. file_path is relative to
+archive_root with "/", as documents.file_path stores it. Empty title,
+report_year and doc_type cells mean none. doc_type is free text, such as 10q,
+but only "annual" has a meaning: an annual report, which needs a report_year;
+company_metrics reads its values from these (step 23). `financial-rag import
+--metadata` reads it.
 
 The companies CSV has one row per company, with the columns company and
 aliases. Aliases are separated by "|", because company names contain commas.
@@ -34,6 +37,8 @@ from financial_rag.db.models import Company, CompanyAlias, Document
 from financial_rag.ingestion.documents import MISSING, SUPERSEDED
 
 ALIAS_SEPARATOR = "|"
+# The doc_type of an annual report.
+ANNUAL = "annual"
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -52,6 +57,20 @@ class DocumentMetadata(BaseModel):
     company: Text
     title: Annotated[Text | None, BeforeValidator(_empty_to_none)] = None
     report_year: Annotated[int | None, BeforeValidator(_empty_to_none)] = None
+    doc_type: Annotated[Text | None, BeforeValidator(_empty_to_none)] = None
+
+    @field_validator("doc_type")
+    @classmethod
+    def _annual_has_a_year(cls, value: str | None, info: ValidationInfo) -> str | None:
+        # report_year comes first, so it is checked already; a wrong one is
+        # missing here and reported on its own.
+        if (
+            value == ANNUAL
+            and "report_year" in info.data
+            and info.data["report_year"] is None
+        ):
+            raise ValueError("an annual report needs a report_year")
+        return value
 
 
 # The documents CSV's columns.

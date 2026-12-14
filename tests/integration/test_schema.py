@@ -41,6 +41,7 @@ TABLES = {
     "chunks",
     "review_items",
     "request_log",
+    "company_metrics",
 }
 # Created by Procrastinate's schema.sql, not by our models.
 QUEUE_TABLES = {

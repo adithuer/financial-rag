@@ -19,6 +19,7 @@ from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
     SystemMessage,
+    ToolMessage,
 )
 from langgraph.errors import GraphRecursionError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,10 +27,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import Settings
 from financial_rag.numbers import numbers_in
 from financial_rag.query.companies import CompanyLookup, lookup_companies
-from financial_rag.query.llm import NO_CALLS, usage_of
-from financial_rag.query.prompts import AGENT_RULES, LlmAnswer
+from financial_rag.query.llm import NO_CALLS, total_usage, usage_of
+from financial_rag.query.prompts import AGENT_RULES, ALL_COMPANIES_RULES, LlmAnswer
 from financial_rag.query.rag import RESPONSE_FORMAT, RagAnswer, check_answer
-from financial_rag.query.tools import make_tools
+from financial_rag.query.tools import ALL_COMPANIES_TOOLS, make_tools
+from financial_rag.query.tools.check_companies import CheckAnswer
+from financial_rag.query.tools.check_companies import render as render_check
+from financial_rag.query.tools.metrics import MetricsAnswer
+from financial_rag.query.tools.metrics import render as render_metrics
 from financial_rag.query.tools.reading import Reading
 
 # LangGraph's steps per run: each model call and each round of tool calls is
@@ -56,8 +61,10 @@ class ToolCall:
 @dataclass(frozen=True)
 class AgentAnswer:
     answer: RagAnswer
-    # Every call of search, open_page and calculate, in order.
+    # Every call of the agent's tools, in order.
     tool_calls: list[ToolCall] = field(default_factory=list)
+    # For a question about all companies: the result answer.text shows.
+    all_companies: MetricsAnswer | CheckAnswer | None = None
 
 
 async def ask_agent(
@@ -71,7 +78,8 @@ async def ask_agent(
 ) -> AgentAnswer:
     """The agent's answer to the question, from the documents of the companies
     it names, or, if it names none, those of the latest earlier user message
-    that does; without any, the tools reach all documents.
+    that does; without any, the tools reach all documents, and the agent also
+    gets the two tools about all companies.
 
     history: the conversation before the question. `tei` and `reranker` have
     the two services' URLs as their base URLs.
@@ -93,7 +101,8 @@ async def ask_agent(
         tuple(c.id for c in lookup.companies),
         question,
     )
-    return await answer_with_agent(model, reading, history)
+    all_companies = settings if lookup.kind == "none" else None
+    return await answer_with_agent(model, reading, history, all_companies)
 
 
 async def _lookup(
@@ -111,20 +120,28 @@ async def _lookup(
 
 
 async def answer_with_agent(
-    model: BaseChatModel, reading: Reading, history: Sequence[BaseMessage] = ()
+    model: BaseChatModel,
+    reading: Reading,
+    history: Sequence[BaseMessage] = (),
+    all_companies: Settings | None = None,
 ) -> AgentAnswer:
     """The agent's answer to reading.question with reading's scope, checked,
     with one retry that continues the conversation.
 
     A run that ends without the structured answer gets one more call that
-    asks for it in RESPONSE_FORMAT.
+    asks for it in RESPONSE_FORMAT. With all_companies, the settings
+    check_each_company reads with, the agent also gets the two tools about
+    all companies; the result of either is the answer, written by code. As the
+    loop also stops after one of them fails, a failed call continues the
+    conversation with the error instead of the retry.
     """
-    tools = make_tools(reading)
+    tools = make_tools(reading, (model, all_companies) if all_companies else None)
     names = {tool.name for tool in tools}
+    rules = AGENT_RULES + ALL_COMPANIES_RULES if all_companies else AGENT_RULES
     agent = create_agent(
         model,
         tools,
-        system_prompt=AGENT_RULES,
+        system_prompt=rules,
         response_format=ToolStrategy(LlmAnswer),
     )
     conversation: list[BaseMessage] = [*history, HumanMessage(reading.question)]
@@ -143,13 +160,24 @@ async def answer_with_agent(
             for call in message.tool_calls
             if call["name"] in names
         ]
+        if reading.all_companies is not None:
+            return _all_companies(reading.all_companies, calls, problems, replies)
         if stopped:
             problems.append("too many steps")
             break
+        last = messages[-1]
+        if (
+            isinstance(last, ToolMessage)
+            and last.name in ALL_COMPANIES_TOOLS
+            and last.status == "error"
+        ):
+            problems.append(f"{last.name} failed: {last.text[:200]}")
+            conversation = messages
+            continue
         parsed: LlmAnswer | None = state.get("structured_response")
         if parsed is None:
             reply = await model.bind(response_format=RESPONSE_FORMAT).ainvoke(
-                [SystemMessage(AGENT_RULES), *messages, NO_ANSWER]
+                [SystemMessage(rules), *messages, NO_ANSWER]
             )
             replies.append(reply)
             parsed = LlmAnswer.model_validate_json(reply.text)
@@ -176,6 +204,27 @@ async def answer_with_agent(
         usage=usage_of(replies),
     )
     return AgentAnswer(answer, calls)
+
+
+def _all_companies(
+    result: MetricsAnswer | CheckAnswer,
+    calls: list[ToolCall],
+    problems: list[str],
+    replies: list[AIMessage],
+) -> AgentAnswer:
+    """The answer to a question about all companies: the tool's result as
+    code writes it, with the extraction's LLM calls in its usage."""
+    if isinstance(result, CheckAnswer):
+        text, extra = render_check(result), result.usage
+    else:
+        text, extra = render_metrics(result), NO_CALLS
+    answer = RagAnswer(
+        kind="all_companies",
+        text=text,
+        problems=problems,
+        usage=total_usage([usage_of(replies), extra]),
+    )
+    return AgentAnswer(answer, calls, result)
 
 
 async def _run(

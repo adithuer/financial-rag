@@ -23,7 +23,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
 from weasyprint import HTML
 
-from financial_rag.ingestion.metadata import DocumentMetadata, write_metadata
+from financial_rag.ingestion.metadata import ANNUAL, DocumentMetadata, write_metadata
 from financial_rag.ingestion.reference import read_concepts
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -456,6 +456,8 @@ def main() -> None:
                 company=fixture.company,
                 title=fixture.title,
                 report_year=fixture.report_date.year if fixture.report_date else None,
+                # Every fixture is the balance sheet of an annual report.
+                doc_type=ANNUAL if fixture.report_date else None,
             )
             for name, fixture in fixtures.items()
             if fixture.company is not None

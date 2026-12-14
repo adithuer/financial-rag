@@ -17,6 +17,7 @@ def test_tables_exist() -> None:
         "chunks",
         "review_items",
         "request_log",
+        "company_metrics",
     }
 
 
@@ -58,6 +59,8 @@ def test_cascade_only_where_a_row_belongs_to_its_parent() -> None:
     assert ondelete(TABLES["chunks"], "document_id") == "CASCADE"
     assert ondelete(TABLES["review_items"], "document_id") == "CASCADE"
     assert ondelete(TABLES["company_aliases"], "company_id") == "CASCADE"
+    assert ondelete(TABLES["company_metrics"], "company_id") == "CASCADE"
+    assert ondelete(TABLES["company_metrics"], "document_id") == "CASCADE"
     assert ondelete(TABLES["documents"], "company_id") is None
     assert ondelete(TABLES["chunks"], "company_id") is None
     assert ondelete(TABLES["facts"], "concept_id") is None

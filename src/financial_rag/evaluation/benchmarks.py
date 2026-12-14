@@ -16,7 +16,7 @@ from huggingface_hub import list_repo_tree, snapshot_download
 from huggingface_hub.hf_api import RepoFile
 from pydantic import BaseModel, ConfigDict, Field
 
-from financial_rag.ingestion.metadata import DocumentMetadata
+from financial_rag.ingestion.metadata import ANNUAL, DocumentMetadata
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,8 @@ FINANCEBENCH_DOCUMENTS = "data/financebench_document_information.jsonl"
 # The fixed dev and test halves of FinanceBench's companies. Relative to the
 # working directory, like conf/config.yaml.
 FINANCEBENCH_SPLITS = Path("evals/datasets/financebench_splits.yaml")
+# The CIK and SEC name of FinanceBench's companies with a 2022 10-K (step 23).
+FINANCEBENCH_CIKS = Path("evals/datasets/financebench_ciks.yaml")
 # TAT-DQA's page breaks labelled by hand for the merge evaluation (step 12).
 PAGE_BREAKS = Path("evals/datasets/tatdqa_page_breaks.yaml")
 
@@ -662,6 +664,11 @@ def benchmark_metadata(
                 company=document["company"],
                 title=document["doc_name"],
                 report_year=document["doc_period"],
+                # Only the 10-K is the annual report; a glossy annual report of
+                # the same year (10k_annualreport) keeps its own type.
+                doc_type=ANNUAL
+                if document["doc_type"] == "10k"
+                else document["doc_type"],
             )
             found.append((pdf, metadata))
     else:

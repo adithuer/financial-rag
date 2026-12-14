@@ -51,3 +51,15 @@ def usage_of(messages: Iterable[BaseMessage]) -> Usage:
         sum(report["input_tokens"] for report in known),
         sum(report["output_tokens"] for report in known),
     )
+
+
+def total_usage(usages: Iterable[Usage]) -> Usage:
+    """The usages added up; tokens are None if any of them lacks them."""
+    usages = list(usages)
+    inputs = [usage.input_tokens for usage in usages]
+    outputs = [usage.output_tokens for usage in usages]
+    return Usage(
+        sum(usage.calls for usage in usages),
+        None if None in inputs else sum(i for i in inputs if i is not None),
+        None if None in outputs else sum(o for o in outputs if o is not None),
+    )

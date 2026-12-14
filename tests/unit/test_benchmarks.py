@@ -974,9 +974,9 @@ def test_financebench_metadata_comes_from_its_document_list(tmp_path: Path) -> N
 
     assert benchmark_metadata(tmp_path, "financebench") == {
         "3M_2018_10K.pdf": DocumentMetadata(
-            company="3M", title="3M_2018_10K", report_year=2018
+            company="3M", title="3M_2018_10K", report_year=2018, doc_type="annual"
         ),
         "3M_2023Q2_10Q.pdf": DocumentMetadata(
-            company="3M", title="3M_2023Q2_10Q", report_year=2023
+            company="3M", title="3M_2023Q2_10Q", report_year=2023, doc_type="10q"
         ),
     }

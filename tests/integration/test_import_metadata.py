@@ -40,6 +40,7 @@ class Stored(NamedTuple):
     company: str | None
     title: str | None
     report_year: int | None
+    doc_type: str | None
 
 
 def stored(settings: Settings) -> dict[str, Stored]:
@@ -48,7 +49,11 @@ def stored(settings: Settings) -> dict[str, Stored]:
     async def read(session: AsyncSession) -> Any:
         rows = await session.execute(
             select(
-                Document.file_path, Company.name, Document.title, Document.report_year
+                Document.file_path,
+                Company.name,
+                Document.title,
+                Document.report_year,
+                Document.doc_type,
             )
             .outerjoin(Company, Company.id == Document.company_id)
             .where(Document.status.not_in((SUPERSEDED, MISSING)))
@@ -61,11 +66,11 @@ def stored(settings: Settings) -> dict[str, Stored]:
 def expected() -> dict[str, Stored]:
     """What metadata.csv says about each fixture; nothing for one without a row."""
     rows = {
-        path: Stored(row.company, row.title, row.report_year)
+        path: Stored(row.company, row.title, row.report_year, row.doc_type)
         for path, row in METADATA.items()
     }
     return {
-        pdf.name: rows.get(pdf.name, Stored(None, None, None))
+        pdf.name: rows.get(pdf.name, Stored(None, None, None, None))
         for pdf in FIXTURES.glob("*.pdf")
     }
 
@@ -130,6 +135,28 @@ def test_rows_that_disagree_save_nothing(migrated: Settings, archive: Path) -> N
     assert companies(migrated) == {}
 
 
+def test_two_annual_reports_of_a_company_and_year_save_nothing(
+    migrated: Settings, archive: Path
+) -> None:
+    # de_basic.pdf is Muster AG's annual report for 2024; this is another PDF.
+    metadata = METADATA | {
+        "de_negative.pdf": DocumentMetadata(
+            company="Muster AG", report_year=2024, doc_type="annual"
+        )
+    }
+
+    with pytest.raises(
+        ValueError,
+        match=r"annual report for a company and year:\n"
+        r"Muster AG 2024: de_basic.pdf, de_negative.pdf",
+    ):
+        run_import(migrated, archive, metadata)
+
+    assert stored(migrated) == {}
+    assert jobs(migrated) == []
+    assert companies(migrated) == {}
+
+
 def test_rows_that_agree_for_identical_files(migrated: Settings, archive: Path) -> None:
     shutil.copy2(archive / "de_basic.pdf", archive / "copy.pdf")
     metadata = METADATA | {"copy.pdf": METADATA["de_basic.pdf"]}
@@ -163,9 +190,9 @@ def test_changed_row_replaces_the_metadata(migrated: Settings, archive: Path) ->
 
     run_import(migrated, archive, changed)
 
-    # The empty title clears the stored one.
+    # The empty title and doc_type clear the stored ones.
     assert stored(migrated) == expected() | {
-        "de_basic.pdf": Stored("Muster Holding AG", None, 2025)
+        "de_basic.pdf": Stored("Muster Holding AG", None, 2025, None)
     }
 
 

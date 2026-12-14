@@ -57,7 +57,8 @@ class RagAnswer:
     # answer: text passed the guard. not_found: no source holds the answer.
     # sources_only: both attempts failed; sources are all the LLM saw.
     # ask_company: several companies match; the user chooses one.
-    kind: Literal["answer", "not_found", "sources_only", "ask_company"]
+    # all_companies: the list query_metrics or check_each_company wrote.
+    kind: Literal["answer", "not_found", "sources_only", "ask_company", "all_companies"]
     # The answer as shown, the calculated value with 2 decimals.
     text: str = ""
     unit: str = ""

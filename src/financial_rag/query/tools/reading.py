@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 import httpx
 from sqlalchemy import select
@@ -21,6 +22,10 @@ from financial_rag.query.prompts import Source, source_block
 from financial_rag.query.rag import TOKEN_FACTOR, fit_sources
 from financial_rag.query.search import Hit
 from financial_rag.tei import count_tokens
+
+if TYPE_CHECKING:
+    from financial_rag.query.tools.check_companies import CheckAnswer
+    from financial_rag.query.tools.metrics import MetricsAnswer
 
 # The most tokens of the LLM one tool result may take: a quarter of the 8,192
 # of its context, so a few results fit next to the rules (decisions.md).
@@ -48,6 +53,8 @@ class Reading:
     shown: set[Decimal] = field(default_factory=set)
     # The agent may call several tools at once; the session serves one at a time.
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The result of query_metrics or check_each_company, which is the answer.
+    all_companies: "MetricsAnswer | CheckAnswer | None" = None
 
     def printed(self) -> set[Decimal]:
         """The numbers a formula may use: the question's, those of every
