@@ -26,6 +26,7 @@ VALID_YAML = (
     "  names_removed_from: [keyword]\n"
     "  whole_tables: true\n  table_tokens: 3072\n  reranker: false\n"
     "  rerank_candidates: 20\n"
+    "api:\n  host: 127.0.0.1\n  port: 8080\n"
     "archive_root: .data/archive/\n"
     "docling_models: .data/models/docling/\n"
     "parsed_root: .data/parsed/\n"

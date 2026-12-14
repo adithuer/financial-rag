@@ -79,10 +79,26 @@ services:
   open-webui:
     image: ghcr.io/open-webui/open-webui:v0.12.5
     environment:
-      # Only our API (step 21) serves models; the raw Ollama model stays hidden.
+      # Only our API (step 24) serves models; the raw Ollama model stays hidden.
       OPENAI_API_BASE_URL: http://host.docker.internal:8080/v1
       OPENAI_API_KEY: ${API_KEY:?set API_KEY in .env}
       ENABLE_OLLAMA_API: "false"
+      # Users can't add their own model connections (already the default).
+      ENABLE_DIRECT_CONNECTIONS: "false"
+      # An admin creates the accounts; the first one, the admin, can still sign up.
+      ENABLE_SIGNUP: "false"
+      # A file or web page attached in the chat would go to Open WebUI's own
+      # document search and skip our checked pipeline.
+      USER_PERMISSIONS_CHAT_FILE_UPLOAD: "false"
+      USER_PERMISSIONS_CHAT_WEB_UPLOAD: "false"
+      # Each of these tasks sends its own request to financial-rag, which would
+      # run the agent and log it as a question (autocomplete is off by default).
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_SEARCH_QUERY_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in .env}
       # Read these settings from here on every start instead of from its database.
       ENABLE_PERSISTENT_CONFIG: "false"

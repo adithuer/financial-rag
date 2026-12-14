@@ -104,6 +104,11 @@ class RetrievalSettings(BaseModel):
     rerank_candidates: int
 
 
+class ApiSettings(BaseModel):
+    host: str
+    port: int
+
+
 class Settings(BaseSettings):
     # .env also holds the Docker Compose variables, which the app doesn't use.
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -116,6 +121,7 @@ class Settings(BaseSettings):
     reranker: RerankerSettings
     chunking: ChunkingSettings
     retrieval: RetrievalSettings
+    api: ApiSettings
     # Stored document paths are relative to it. Not checked here, so commands
     # that don't read the archive also run where the folder doesn't exist.
     archive_root: Path
@@ -131,6 +137,8 @@ class Settings(BaseSettings):
     # Only `benchmarks sec-download` needs it: the SEC asks for a name and an email
     # address in the User-Agent of every request.
     sec_user_agent: str | None = None
+    # Only `api` needs it: the bearer token every route but /health requires.
+    api_key: SecretStr | None = None
     # The same variables Compose uses to create the database, so each is set once.
     postgres_user: str
     postgres_password: SecretStr

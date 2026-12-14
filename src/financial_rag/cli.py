@@ -14,12 +14,14 @@ from typing import Annotated, Any, Literal
 
 import httpx
 import typer
+import uvicorn
 import yaml
 from alembic import command
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
+from financial_rag.api.app import create_app
 from financial_rag.config import (
     RetrievalSettings,
     Settings,
@@ -631,6 +633,22 @@ def worker_command(
     # document it takes.
     parser.load_models()
     asyncio.run(run_worker(settings, parser, until_done))
+
+
+@app.command("api")
+def api_command(ctx: typer.Context) -> None:
+    """Serve the HTTP API at api.host and api.port until stopped (Ctrl+C)."""
+    settings: Settings = ctx.obj
+    if settings.api_key is None or not settings.api_key.get_secret_value():
+        typer.echo("Configuration error: set API_KEY in .env", err=True)
+        raise typer.Exit(code=1)
+    # log_config=None: Uvicorn's loggers write through our logging setup.
+    uvicorn.run(
+        create_app(settings),
+        host=settings.api.host,
+        port=settings.api.port,
+        log_config=None,
+    )
 
 
 @eval_app.command("parser")

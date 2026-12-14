@@ -4,7 +4,6 @@ from typing import Any
 
 import httpx
 import pytest
-from pydantic import SecretStr
 from typer.testing import CliRunner
 
 from financial_rag import cli
@@ -46,13 +45,7 @@ def test_config_show_prints_merged_settings(monkeypatch: pytest.MonkeyPatch) -> 
     assert shown["logging"] == {"level": "debug", "format": "json"}
 
 
-# TODO(step 21): use the real api_key field once Settings has it.
-class SettingsWithSecret(Settings):
-    api_key: SecretStr
-
-
 def test_config_show_masks_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "Settings", SettingsWithSecret)
     monkeypatch.setenv("API_KEY", "super-secret")
     result = runner.invoke(cli.app, ["config", "show"])
 
@@ -289,6 +282,28 @@ def test_worker_command_until_done_tells_the_worker(
 
     assert result.exit_code == 0
     assert worker_calls[-1] == ("run_worker", "test-db", True)
+
+
+def test_api_command_needs_an_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    served: list[object] = []
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *args, **kwargs: served.append(1))
+    result = runner.invoke(cli.app, ["api"])
+
+    assert result.exit_code == 1
+    assert "API_KEY" in result.stderr
+    assert served == []
+
+
+def test_api_command_serves_at_the_configured_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    served: list[dict[str, Any]] = []
+    monkeypatch.setattr(cli.uvicorn, "run", lambda app, **kwargs: served.append(kwargs))
+    monkeypatch.setenv("API_KEY", "key")
+    result = runner.invoke(cli.app, ["api"])
+
+    assert result.exit_code == 0
+    assert served == [{"host": "127.0.0.1", "port": 8080, "log_config": None}]
 
 
 def test_worker_command_does_not_start_without_its_models(

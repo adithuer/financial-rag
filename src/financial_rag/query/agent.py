@@ -26,9 +26,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_rag.config import Settings
 from financial_rag.numbers import numbers_in
-from financial_rag.query.companies import CompanyLookup, lookup_companies
+from financial_rag.query.companies import (
+    CompanyLookup,
+    CompanyMatch,
+    lookup_companies,
+)
 from financial_rag.query.llm import NO_CALLS, total_usage, usage_of
-from financial_rag.query.prompts import AGENT_RULES, ALL_COMPANIES_RULES, LlmAnswer
+from financial_rag.query.prompts import (
+    AGENT_RULES,
+    ALL_COMPANIES_RULES,
+    LlmAnswer,
+    Source,
+)
 from financial_rag.query.rag import RESPONSE_FORMAT, RagAnswer, check_answer
 from financial_rag.query.tools import ALL_COMPANIES_TOOLS, make_tools
 from financial_rag.query.tools.check_companies import CheckAnswer
@@ -65,6 +74,11 @@ class AgentAnswer:
     tool_calls: list[ToolCall] = field(default_factory=list)
     # For a question about all companies: the result answer.text shows.
     all_companies: MetricsAnswer | CheckAnswer | None = None
+    # Set by ask_agent: the companies step 13's lookup found, or the
+    # candidates asked back.
+    companies: list[CompanyMatch] = field(default_factory=list)
+    # Set by ask_agent: every source the tools returned, cited or not.
+    sources_read: list[Source] = field(default_factory=list)
 
 
 async def ask_agent(
@@ -91,7 +105,8 @@ async def ask_agent(
                 kind="ask_company",
                 candidates=[c.name for c in lookup.companies],
                 usage=NO_CALLS,
-            )
+            ),
+            companies=list(lookup.companies),
         )
     reading = Reading(
         session,
@@ -102,7 +117,10 @@ async def ask_agent(
         question,
     )
     all_companies = settings if lookup.kind == "none" else None
-    return await answer_with_agent(model, reading, history, all_companies)
+    result = await answer_with_agent(model, reading, history, all_companies)
+    return replace(
+        result, companies=list(lookup.companies), sources_read=list(reading.sources)
+    )
 
 
 async def _lookup(

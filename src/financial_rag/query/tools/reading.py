@@ -129,4 +129,5 @@ def _source(
         hit.text,
         hit.document_id,
         hit.chunk_id,
+        hit.score,
     )

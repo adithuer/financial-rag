@@ -4,7 +4,13 @@ from decimal import Decimal
 
 import pytest
 
-from financial_rag.numbers import Number, numbers_in, parse_number, printed_numbers
+from financial_rag.numbers import (
+    Number,
+    numbers_in,
+    parse_number,
+    printed_matches,
+    printed_numbers,
+)
 
 
 def number(value: str) -> Number:
@@ -166,3 +172,17 @@ def test_printed_numbers_keep_their_order_and_decimals() -> None:
 
     assert [str(n) for n in numbers] == ["1.60", "1.6", "1.6"]
     assert numbers_in("1.60, then 1.6 and (1.6)") == {Decimal("1.6")}
+
+
+def test_printed_matches_keep_the_number_as_printed() -> None:
+    matches = printed_matches("Sales 5,829, a loss of (1,234), -$12 and 9.5%.")
+
+    assert matches == [
+        (Decimal(5829), "5,829"),
+        (Decimal(1234), "(1,234)"),
+        (Decimal(12), "-$12"),
+        (Decimal("9.5"), "9.5%"),
+    ]
+    assert [value for value, _ in matches] == printed_numbers(
+        "Sales 5,829, a loss of (1,234), -$12 and 9.5%."
+    )

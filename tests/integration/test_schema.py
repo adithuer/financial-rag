@@ -25,6 +25,7 @@ from financial_rag.db.models import (
     DocTable,
     Document,
     Fact,
+    RequestLog,
 )
 from financial_rag.db.session import create_engine, create_sessionmaker
 
@@ -214,6 +215,51 @@ async def round_trip(settings: Settings) -> None:
 
 def test_round_trip_with_vector_and_cascade(migrated: Settings) -> None:
     asyncio.run(round_trip(migrated))
+
+
+async def request_log_round_trip(settings: Settings) -> None:
+    engine = create_engine(settings)
+    sessions = create_sessionmaker(engine)
+    row = RequestLog(
+        question="What were Muster's sales in 2023?",
+        companies=[{"id": 1, "name": "Muster AG"}],
+        chunks=[
+            {
+                "chunk_id": 7,
+                "document_id": 3,
+                "page": 4,
+                "page_to": 5,
+                "score": 0.0325,
+                "cited": True,
+            }
+        ],
+        reranker=False,
+        tool_calls=[{"name": "search", "args": {"query": "sales 2023"}}],
+        answer="Sales were 1,234.",
+        answer_kind="answer",
+        problems=[],
+        model="qwen3:4b-instruct-2507-q4_K_M",
+        llm_calls=2,
+        input_tokens=None,
+        output_tokens=None,
+        duration_ms=1520,
+    )
+    try:
+        async with sessions.begin() as session:
+            session.add(row)
+        async with sessions.begin() as session:
+            stored = await session.scalar(select(RequestLog))
+            assert stored is not None
+            assert stored.chunks[0]["score"] == 0.0325
+            assert stored.input_tokens is None
+            assert stored.created_at is not None
+            assert stored.feedback is None
+    finally:
+        await engine.dispose()
+
+
+def test_request_log_stores_how_an_answer_was_produced(migrated: Settings) -> None:
+    asyncio.run(request_log_round_trip(migrated))
 
 
 def chunk_at(document_id: int, position: int, searchable: bool = True) -> Chunk:

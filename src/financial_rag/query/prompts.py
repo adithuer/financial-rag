@@ -7,7 +7,7 @@ read {result} and the braces in a document as their own variables.
 import html
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal
 
@@ -161,6 +161,9 @@ class Source:
     # whole table, the part or row that matched.
     document_id: int | None = None
     chunk_id: int | None = None
+    # The hit's score from search, for request_log; a measurement, so equal
+    # sources stay equal whatever their score.
+    score: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

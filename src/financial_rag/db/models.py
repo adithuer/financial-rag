@@ -268,12 +268,37 @@ class ReviewItem(Base):
 
 
 class RequestLog(Base):
+    """One question the API answered, and how the answer was produced (step 24)."""
+
     __tablename__ = "request_log"
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     question: Mapped[str]
+    # The companies step 13's lookup found, [{id, name}]: the one or several
+    # searched, or the candidates asked back; empty if it found none.
+    companies: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # The sources the LLM saw: [{chunk_id, document_id, page, page_to, score,
+    # cited}], score as search ranked it.
+    chunks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # retrieval.reranker when the question was answered.
+    reranker: Mapped[bool]
+    # Each tool call with its arguments as the LLM wrote them.
     tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # The answer as the user saw it.
     answer: Mapped[str]
+    # RagAnswer.kind: answer (passed the guard), not_found, sources_only (the
+    # guard rejected both attempts), ask_company or all_companies.
+    answer_kind: Mapped[str]
+    # What failed in each failed attempt.
+    problems: Mapped[list[str]] = mapped_column(JSONB)
+    # llm.model when the question was answered.
+    model: Mapped[str]
+    llm_calls: Mapped[int]
+    # As the server counted them; empty if a reply didn't report them.
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    # From the request's arrival to the finished answer.
+    duration_ms: Mapped[int]
     # Set later, when the user rates the answer.
     feedback: Mapped[int | None]
     created_at: Mapped[datetime] = mapped_column(

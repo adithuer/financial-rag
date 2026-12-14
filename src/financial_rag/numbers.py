@@ -84,6 +84,25 @@ def printed_numbers(text: str) -> list[Decimal]:
     ]
 
 
+def printed_matches(text: str) -> list[tuple[Decimal, str]]:
+    """Each number printed_numbers finds, with its text as printed: with a
+    sign, $ or % directly attached, and the parentheses of a negative number,
+    such as "(1,234)"."""
+    matches = []
+    for match in _IN_TEXT.finditer(text):
+        start, end = match.span()
+        if text[start - 1 : start] == "$":
+            start -= 1
+        if text[start - 1 : start] in ("-", "−"):
+            start -= 1
+        if text[end : end + 1] == "%":
+            end += 1
+        if text[start - 1 : start] == "(" and text[end : end + 1] == ")":
+            start, end = start - 1, end + 1
+        matches.append((abs(Decimal(match[0].replace(",", ""))), text[start:end]))
+    return matches
+
+
 def numbers_in(text: str) -> set[Decimal]:
     """The numbers printed_numbers finds, each once."""
     return set(printed_numbers(text))

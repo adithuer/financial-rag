@@ -135,6 +135,7 @@ async def prompt_sources(
             hit.text,
             hit.document_id,
             hit.chunk_id,
+            hit.score,
         )
 
     fixed = "\n\n".join(message.text for message in messages([], question))

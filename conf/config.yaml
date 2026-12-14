@@ -117,6 +117,12 @@ retrieval:
   reranker: false
   rerank_candidates: 20
 
+api:
+  # Where `financial-rag api` listens. 127.0.0.1: only this machine. In a
+  # container, 0.0.0.0, so other containers reach it.
+  host: 127.0.0.1
+  port: 8080
+
 # Folder with the original PDFs; the app only reads it. A relative path starts at
 # the working directory. In a container, the absolute path of the read-only mount.
 archive_root: .data/archive/
