@@ -113,3 +113,29 @@ def test_units_need_no_scale_word() -> None:
     sources = [Source(1, "Acme Corp", 2022, 5, 5, "text", "In 2022, equity was 120.")]
     result = check_value(value("120", source=1, scale="units"), sources, 2022, 9)
     assert (result.status, result.value) == ("found", Decimal(120))
+
+
+def test_a_value_in_a_swiss_format_is_found() -> None:
+    sources = [
+        Source(
+            1,
+            "Alpine Example Holding AG",
+            2024,
+            1,
+            1,
+            "table",
+            "in CHF thousands\n| | 2024 | 2023 |\n| Total equity | 182'536 | 166'414 |",
+        )
+    ]
+    found = check_value(
+        value("182'536", source=1, scale="thousands", currency="CHF", fiscal_year=2024),
+        sources,
+        2024,
+        DOCUMENT,
+    )
+
+    assert (found.status, found.value, found.page) == (
+        "found",
+        Decimal(182_536_000),
+        1,
+    )

@@ -1,7 +1,11 @@
-"""The number a table cell holds, in the formats the benchmarks' reports use.
+"""The number a table cell holds, in the formats of US and Swiss reports.
 
-US formats only: commas group three digits and the point is the decimal mark,
-so `1,5` and `1 234` are not numbers.
+US: commas group three digits and the point is the decimal mark (1,234.56).
+Swiss German: apostrophes group them (1'234.56, also with ’). Swiss French:
+spaces group them, a normal, a no-break or a narrow no-break space, and the
+comma is the decimal mark (1 234,56). A comma followed by one or two digits is
+a decimal mark (0,20); followed by three, it groups thousands (1,234). German
+1.234,56 is not a number: it would clash with US decimals.
 """
 
 import re
@@ -18,22 +22,36 @@ _LEADER_END = re.compile(r"(?:\s*\.(?:\s*\.)+|\s+\.)$")
 # before it must hold a digit, so (1) alone stays a number: -1.
 _FOOTNOTE = re.compile(r"(?P<number>.*[0-9].*?)\s*(?:\([0-9]{1,2}\)|\([A-Za-z]\)|\*+)")
 
+# US formats only; the calculator reads formulas with it, whose numbers
+# spaces separate.
 DIGITS = r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+"
+_APOSTROPHES = "'’"
+_SPACES = " \u00a0\u202f"
+_COMMA_DECIMAL = r"[0-9]+,[0-9]{1,2}(?![0-9])"
+# Every format, the Swiss ones first: 1'234 and 1 234 would otherwise end
+# after their first group.
+_ANY_DIGITS = (
+    rf"[0-9]{{1,3}}(?:[{_APOSTROPHES}][0-9]{{3}})+(?:\.[0-9]+)?"
+    rf"|[0-9]{{1,3}}(?:[{_SPACES}][0-9]{{3}})+(?:,[0-9]+)?"
+    rf"|[0-9]{{1,3}}(?:,[0-9]{{3}})+(?:\.[0-9]+)?"
+    rf"|{_COMMA_DECIMAL}"
+    r"|[0-9]+(?:\.[0-9]+)?|\.[0-9]+"
+)
 # A number inside running text: not attached to a letter, a digit or a
 # decimal point (Q4, FY2019, bge-m3), and not part of a wrongly grouped one
-# (58,29). A comma or point that ends a sentence may follow it.
-_IN_TEXT = re.compile(rf"(?<![\w.])(?<![0-9],)(?:{DIGITS})(?![\w]|[.,][0-9])")
+# (5,8291). A comma or point that ends a sentence may follow it.
+_IN_TEXT = re.compile(rf"(?<![\w.])(?<![0-9],)(?:{_ANY_DIGITS})(?![\w]|[.,][0-9])")
 _NUMBER = re.compile(
     rf"""
     (?:\$\s*)?                        # $ first: $ 5,735, $(1,234), $-1,234
     (?:
         \(\s*(?:\$\s*)?               # (1,234) is negative; ($1,234), ( 26)
-        (?P<in_parentheses>{DIGITS})
+        (?P<in_parentheses>{_ANY_DIGITS})
         (?:\s*%)?\s*\)                # (5%), (156,188 )
     |
         (?P<sign>[-+−])?         # -1,234, −1,234 (U+2212) or +9.9%
         (?:\$\s*)?                    # -$1,234
-        (?P<plain>{DIGITS})
+        (?P<plain>{_ANY_DIGITS})
     )
     (?:\s*%)?                         # 12.3%, (5)%
     (?:\s*\$)?                        # 1,234 $
@@ -65,8 +83,7 @@ def parse_number(text: str) -> Number | None:
     match = _NUMBER.fullmatch(text)
     if match is None or text.count("$") > 1 or text.count("%") > 1:
         return None
-    digits = match["in_parentheses"] or match["plain"]
-    value = Decimal(digits.replace(",", ""))
+    value = _decimal(match["in_parentheses"] or match["plain"])
     if match["in_parentheses"] or match["sign"] in ("-", "−"):
         value = -value
     return Number(value=value, percent="%" in text)
@@ -79,9 +96,7 @@ def printed_numbers(text: str) -> list[Decimal]:
     the same number. A percent sign is ignored, so 12.3% gives 12.3. Each keeps
     its decimals as printed: 1.60 stays 1.60.
     """
-    return [
-        abs(Decimal(match[0].replace(",", ""))) for match in _IN_TEXT.finditer(text)
-    ]
+    return [abs(_decimal(match[0])) for match in _IN_TEXT.finditer(text)]
 
 
 def printed_matches(text: str) -> list[tuple[Decimal, str]]:
@@ -99,8 +114,20 @@ def printed_matches(text: str) -> list[tuple[Decimal, str]]:
             end += 1
         if text[start - 1 : start] == "(" and text[end : end + 1] == ")":
             start, end = start - 1, end + 1
-        matches.append((abs(Decimal(match[0].replace(",", ""))), text[start:end]))
+        matches.append((abs(_decimal(match[0])), text[start:end]))
     return matches
+
+
+def _decimal(digits: str) -> Decimal:
+    """The value of digits in one of the formats: its grouping marks removed,
+    a decimal comma made a point."""
+    if any(mark in digits for mark in _APOSTROPHES):
+        return Decimal(re.sub(f"[{_APOSTROPHES}]", "", digits))
+    if any(space in digits for space in _SPACES):
+        return Decimal(re.sub(f"[{_SPACES}]", "", digits).replace(",", "."))
+    if re.fullmatch(_COMMA_DECIMAL, digits):
+        return Decimal(digits.replace(",", "."))
+    return Decimal(digits.replace(",", ""))
 
 
 def numbers_in(text: str) -> set[Decimal]:

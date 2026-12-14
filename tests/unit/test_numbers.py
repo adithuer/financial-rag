@@ -102,12 +102,28 @@ def percent(value: str) -> Number:
         ("NM", None),
         (". . . .", None),
         (".", None),
+        # Swiss German: apostrophes group the digits.
+        ("1'179'206.30", number("1179206.30")),
+        ("371'981", number("371981")),
+        ("1’234", number("1234")),
+        ("-2'315", number("-2315")),
+        ("(1'186)", number("-1186")),
+        # Swiss French: spaces group them, a comma is the decimal mark.
+        ("1 234", number("1234")),
+        ("3 845", number("3845")),
+        ("48 312,65", number("48312.65")),
+        ("1\u00a0234", number("1234")),
+        ("1\u202f234,5", number("1234.5")),
+        ("(12 930)", number("-12930")),
+        # A comma with one or two digits after it is a decimal mark.
+        ("1,5", number("1.5")),
+        ("12,34", number("12.34")),
+        ("0,00", number("0.00")),
         # Not exactly one number.
-        ("1,5", None),
-        ("12,34", None),
         ("1,2345", None),
-        ("1 234", None),
         ("1.234,5", None),
+        ("1'2345", None),
+        ("1 23", None),
         ("9 9", None),
         ("2024 2023", None),
         ("1-3", None),
@@ -156,8 +172,14 @@ def values(*texts: str) -> set[Decimal]:
         ("Q4 FY2019 bge-m3 v1.2.3", set()),
         # A hyphen separates it.
         ("the 10-K", values("10")),
-        # Wrongly grouped: no number, not a part of one.
-        ("58,29 and 5,829x", set()),
+        # A decimal comma; wrongly grouped: no number, not a part of one.
+        ("58,29 and 5,829x and 5,8291", values("58.29")),
+        # The Swiss formats in running text and in a table row.
+        ("Total assets of 371'981 and 1'179'206.30", values("371981", "1179206.30")),
+        ("| Trésorerie | 48 312,65 | 39 870,20 |", values("48312.65", "39870.20")),
+        ("| Stocks | 12 930 | 11 785 |", values("12930", "11785")),
+        # Years next to each other stay apart.
+        ("2024 2023", values("2024", "2023")),
         # Separate numbers in a list.
         ("2017, 2018 and 2019", values("2017", "2018", "2019")),
         ("no numbers here", set()),
@@ -182,6 +204,10 @@ def test_printed_matches_keep_the_number_as_printed() -> None:
         (Decimal(1234), "(1,234)"),
         (Decimal(12), "-$12"),
         (Decimal("9.5"), "9.5%"),
+    ]
+    assert printed_matches("Total -2'315 and (12 930)") == [
+        (Decimal(2315), "-2'315"),
+        (Decimal(12930), "(12 930)"),
     ]
     assert [value for value, _ in matches] == printed_numbers(
         "Sales 5,829, a loss of (1,234), -$12 and 9.5%."

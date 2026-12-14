@@ -94,3 +94,10 @@ def test_every_unsupported_number_is_listed_once() -> None:
         Decimal(1700),
         Decimal(2017),
     ]
+
+
+@pytest.mark.parametrize("answer", ["Total assets were 371,981.", "They were 371'981."])
+def test_a_swiss_source_supports_the_number_in_either_format(answer: str) -> None:
+    printed = numbers_in("| Total assets | 371'981 | 365'917 |")
+
+    assert unsupported_numbers(answer, printed, None) == []

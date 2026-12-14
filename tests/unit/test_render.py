@@ -53,6 +53,29 @@ def test_without_a_formula_a_source_shows_the_answers_number() -> None:
     ]
 
 
+def test_a_swiss_source_shows_the_number_as_it_prints_it() -> None:
+    source = Source(
+        3,
+        "Alpine Example Holding AG",
+        2024,
+        1,
+        1,
+        "table",
+        "| Total assets | 371'981 |",
+    )
+    answer = RagAnswer(
+        kind="answer",
+        text="Total assets were 371,981 thousand CHF.",
+        unit="CHF thousands",
+        number="371,981",
+        sources=[source],
+    )
+
+    assert render(answer).endswith(
+        "[3] Alpine Example Holding AG, 2024, page 1: 371'981"
+    )
+
+
 def test_not_found() -> None:
     assert render(RagAnswer(kind="not_found")) == (
         "The documents don't contain the answer."
