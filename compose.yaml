@@ -1,3 +1,20 @@
+# The app's image (deploy/docker/Dockerfile) for the api and worker services,
+# which start only with the app profile: docker compose --profile app up
+x-app: &app
+  profiles: [app]
+  build:
+    context: .
+    dockerfile: deploy/docker/Dockerfile
+    args:
+      TORCH: cpu
+  image: financial-rag:dev-cpu
+  # Build on every `up`, like postgres; Docker's cache makes it a no-op otherwise.
+  pull_policy: build
+  # POSTGRES_* and API_KEY.
+  env_file: .env
+  environment:
+    CONFIG_FILE: conf/config.yaml:conf/docker.yaml
+
 services:
   postgres:
     # Our own image: pgvector's with pg_textsearch.
@@ -116,6 +133,45 @@ services:
       retries: 5
       start_period: 10m
       start_interval: 5s
+
+  api:
+    <<: *app
+    command: ["financial-rag", "api"]
+    volumes:
+      - ./.data/archive:/data/archive:ro
+    # Open WebUI reaches it here too, as host.docker.internal:8080.
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      embeddings:
+        condition: service_healthy
+      reranker:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl. /health needs no API key.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+      start_interval: 5s
+
+  worker:
+    <<: *app
+    command: ["financial-rag", "worker"]
+    volumes:
+      - ./.data/archive:/data/archive:ro
+      - ./.data/models/docling:/models/docling:ro
+      - ./.data/parsed:/data/parsed
+    depends_on:
+      postgres:
+        condition: service_healthy
+      embeddings:
+        condition: service_healthy
 
 volumes:
   postgres-data:

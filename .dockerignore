@@ -1,0 +1,10 @@
+# Only these files reach the image build; secrets (.env) and data (.data/)
+# never do, even in a new folder.
+*
+!pyproject.toml
+!uv.lock
+!LICENSE
+!src/
+!conf/
+!migrations/
+**/__pycache__

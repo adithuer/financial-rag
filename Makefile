@@ -1,4 +1,7 @@
-.PHONY: install fmt lint typecheck test test-integration check up down db-shell models fixtures
+.PHONY: install fmt lint typecheck test test-integration check up down db-shell models fixtures image-cpu image-gpu
+
+# The app image's tag is financial-rag:$(VERSION)-cpu or -gpu.
+VERSION ?= dev
 
 # GPU=1 adds compose.gpu.yaml, for example: GPU=1 make up
 COMPOSE := docker compose$(if $(GPU), -f compose.yaml -f compose.gpu.yaml)
@@ -46,3 +49,9 @@ models:
 	OFFLINE=false $(COMPOSE) up -d --wait
 	$(COMPOSE) exec ollama ollama pull "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().llm.model)')"
 	$(COMPOSE) up -d --wait
+
+image-cpu:
+	docker build -f deploy/docker/Dockerfile --build-arg TORCH=cpu -t financial-rag:$(VERSION)-cpu .
+
+image-gpu:
+	docker build -f deploy/docker/Dockerfile --build-arg TORCH=cu132 -t financial-rag:$(VERSION)-gpu .

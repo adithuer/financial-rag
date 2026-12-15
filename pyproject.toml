@@ -32,12 +32,37 @@ dependencies = [
 financial-rag = "financial_rag.cli:app"
 
 [project.optional-dependencies]
+# Docling's PyTorch for the image (deploy/docker/Dockerfile): CPU or CUDA 13.2.
+# Without either, torch comes from PyPI as before. cu132, not cu128: PyTorch's
+# cu128 builds stop at torch 2.11.
+cpu = ["torch>=2.15.0", "torchvision>=0.29.1"]
+cu132 = ["torch>=2.15.0", "torchvision>=0.29.1"]
 
 [tool.uv]
 # What `uv sync` installs; an image for the services leaves both out.
 default-groups = ["dev", "parsebench"]
+conflicts = [[{ extra = "cpu" }, { extra = "cu132" }]]
 
 [tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cu132" },
+]
+torchvision = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cu132" },
+]
+
+# explicit: only the packages in [tool.uv.sources] come from these indexes.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/financial_rag"]

@@ -1,0 +1,24 @@
+# The values that differ in a container, merged over config.yaml key by key:
+# CONFIG_FILE=conf/config.yaml:conf/docker.yaml (compose.yaml's app profile).
+
+database:
+  # The services' names in compose.yaml.
+  host: postgres
+
+llm:
+  url: http://ollama:11434/v1
+
+embeddings:
+  url: http://embeddings:80
+
+reranker:
+  url: http://reranker:80
+
+api:
+  # Other containers and the published port reach it.
+  host: 0.0.0.0
+
+# The mounts of compose.yaml's app profile.
+archive_root: /data/archive/
+docling_models: /models/docling/
+parsed_root: /data/parsed/

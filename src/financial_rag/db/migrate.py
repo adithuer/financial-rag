@@ -8,7 +8,6 @@ from alembic.runtime.environment import NameFilterParentNames, NameFilterType
 from financial_rag.config import Settings
 
 # Relative to the working directory, like conf/config.yaml.
-# TODO(step 25): the Dockerfile copies pyproject.toml and migrations/ next to conf/.
 PYPROJECT_FILE = Path("pyproject.toml")
 
 # The job queue's tables come from Procrastinate's own SQL, not from our models.
