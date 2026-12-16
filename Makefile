@@ -45,7 +45,7 @@ db-shell:
 # The only target that needs internet access: download every model once,
 # then restart the services offline.
 models:
-	uv run docling-tools models download layout tableformer -o "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().docling_models)')"
+	uv run docling-tools models download layout tableformer rapidocr --rapidocr-backend-lang torch:ch -o "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().docling_models)')"
 	OFFLINE=false $(COMPOSE) up -d --wait
 	$(COMPOSE) exec ollama ollama pull "$$(uv run python -c 'from financial_rag.config import Settings; print(Settings().llm.model)')"
 	$(COMPOSE) up -d --wait
@@ -60,7 +60,7 @@ image-gpu:
 # Docling's models and the model volumes `make models` filled (Compose names
 # them financial-rag_<volume>); a new mount needs `make k8s-down` first.
 K3D_CLUSTER := financial-rag
-# The rendered manifests; the config and secrets come from outside the overlay.
+# The rendered manifests; the config comes from outside the overlay.
 KUSTOMIZE := kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/cpu
 
 k8s-up: image-cpu
@@ -79,6 +79,10 @@ k8s-up: image-cpu
 		docker image inspect "$$image" >/dev/null 2>&1 || docker pull "$$image" || exit 1; \
 		k3d image import -c $(K3D_CLUSTER) "$$image" || exit 1; \
 	done
+	# The Secret comes from .env, not from the manifests, so they can be published.
+	kubectl apply -f deploy/k8s/base/namespace.yaml
+	kubectl create secret generic secrets -n financial-rag --from-env-file=.env \
+		--dry-run=client -o yaml | kubectl apply -f -
 	# A Job can't be changed in place.
 	kubectl delete job migrate -n financial-rag --ignore-not-found
 	$(KUSTOMIZE) | kubectl apply -f -
