@@ -1,6 +1,10 @@
 # Everything both overlays share. Rendered with
 # kubectl kustomize --load-restrictor LoadRestrictionsNone <overlay>, because
-# the config and the secrets come from files outside this folder.
+# the config comes from files outside this folder.
+#
+# The Secret `secrets` is not part of the manifests, so they hold no
+# credentials: `make k8s-up` creates it from .env. Each pod takes only the keys
+# it needs.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: financial-rag
@@ -25,10 +29,3 @@ configMapGenerator:
     files:
       - config.yaml=../../../conf/config.yaml
       - docker.yaml=../../../conf/docker.yaml
-
-# The same .env that Compose reads, which git ignores: POSTGRES_*, API_KEY and
-# WEBUI_SECRET_KEY. Each pod takes only the keys it needs.
-secretGenerator:
-  - name: secrets
-    envs:
-      - ../../../.env

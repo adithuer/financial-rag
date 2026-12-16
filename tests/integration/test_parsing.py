@@ -53,6 +53,13 @@ def test_fixture_matches_its_expected_file(parser: Parser, pdf: Path) -> None:
         check_table(table, want)
 
 
+def test_models_for_ocr_load(tmp_path: Path) -> None:
+    settings = Settings(
+        postgres_user="unused", postgres_password="unused", postgres_db="unused"
+    )
+    Parser(settings.docling_models, tmp_path, ocr=True).load_models()
+
+
 def check_table(table: Table, want: dict[str, Any]) -> None:
     """Compare pages, rows and values; row 0 is the header, so data starts at row 1."""
     pages = [cell.page for cell in table.cells]

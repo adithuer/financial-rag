@@ -44,8 +44,9 @@ All objects are in the namespace `financial-rag`. Each component's Service has t
   1. Builds the CPU app image and the Postgres image.
   2. Creates the cluster `financial-rag` if it doesn't exist.
   3. Imports every image the manifests name, so the cluster pulls none.
-  4. Applies the `cpu` overlay.
-  5. Waits until `migrate` has finished and every Deployment is available.
+  4. Creates the Secret `secrets` from `.env`.
+  5. Applies the `cpu` overlay.
+  6. Waits until `migrate` has finished and every Deployment is available.
 
   Running it again applies changes. It also switches `kubectl` to the context `k3d-financial-rag`.
 - `make k8s-down` deletes the cluster with its own volumes: the database, Open WebUI's accounts and chats, and `parsed`. The archive, `.data/` and Compose's volumes stay.
@@ -95,9 +96,10 @@ The cluster's Open WebUI has its own accounts. As in Compose, the first account 
 ## Settings and secrets
 
 - **Settings:** Kustomize's `configMapGenerator` turns `conf/config.yaml` and `conf/docker.yaml` into the ConfigMap `config`. Each pod mounts it at `/etc/financial-rag/`, and `CONFIG_FILE` names both files. The ConfigMap's name includes a hash of its content, so a changed file restarts the pods that use it at the next `make k8s-up`.
-- **Secrets:** the Secret `secrets` comes from the same `.env` as Compose, through `secretGenerator`. Each pod takes only the keys it needs: `POSTGRES_*`, `API_KEY` or `WEBUI_SECRET_KEY`.
-- **No quotes in `.env`:** Kustomize keeps quotes as part of the value, unlike Compose. `API_KEY="abc"` would become `"abc"` in the cluster.
-- **Rendering:** both files lie outside `deploy/k8s/`, so the manifests must be rendered with Kustomize's load restrictor turned off:
+- **Secrets:** the manifests contain no credentials; they only name the Secret `secrets`. `make k8s-up` creates it from the same `.env` as Compose. Each pod takes only the keys it needs: `POSTGRES_*`, `API_KEY` or `WEBUI_SECRET_KEY`.
+- **After a change in `.env`:** `make k8s-up` updates the Secret, but running pods keep the old values until `kubectl rollout restart deployment -n financial-rag`. A new `POSTGRES_PASSWORD` doesn't change the password in an existing database.
+- **No quotes in `.env`:** `kubectl` keeps quotes as part of the value, unlike Compose. `API_KEY="abc"` would become `"abc"` in the cluster.
+- **Rendering:** both config files lie outside `deploy/k8s/`, so the manifests must be rendered with Kustomize's load restrictor turned off:
 
 ```bash
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/cpu
@@ -120,9 +122,11 @@ k3d can't use a GPU, so this overlay needs a machine with:
 - **The right TEI image:** the overlay uses `86-1.9.4`, built for Ampere GPUs on x86-64. A DGX Spark (GB10, ARM64) needs `121-1.9.4`, as in `compose.gpu.yaml`. The app image must also be built on ARM64 there.
 - **The images in k3s:** `docker save` the images, then load them on the machine with `k3s ctr images import`.
 
-Then apply:
+Then create the Secret from the machine's own `.env`, and apply:
 
 ```bash
+kubectl apply -f deploy/k8s/base/namespace.yaml
+kubectl create secret generic secrets -n financial-rag --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/gpu | kubectl apply -f -
 ```
 

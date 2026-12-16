@@ -1,0 +1,112 @@
+# Checks every pull request and every push to master. Only synthetic data:
+# the tests use the fixtures in tests/fixtures/.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions: {}
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # `uv run` would otherwise replace the CPU build of PyTorch, which
+  # `uv sync --extra cpu` installs, with the much larger default build.
+  UV_NO_SYNC: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: true
+      # --locked fails when uv.lock doesn't match pyproject.toml.
+      - run: uv sync --locked --extra cpu
+      - run: make lint
+      - run: make typecheck
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+  unit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: true
+      - run: uv sync --locked --extra cpu
+      - run: uv run pytest -m "not integration and not llm" --cov=financial_rag --cov-report=term
+
+  # The tests build the Postgres image and start it with Testcontainers. Those
+  # that need TEI or a language model don't run here.
+  integration:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: true
+      - run: uv sync --locked --extra cpu
+      # docling_models in conf/config.yaml.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: models
+        with:
+          path: .data/models/docling
+          key: docling-models-${{ hashFiles('uv.lock', '.github/workflows/ci.yml') }}
+      # The command from `make models`, which itself needs .env and Compose.
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: uv run docling-tools models download layout tableformer rapidocr --rapidocr-backend-lang torch:ch -o .data/models/docling
+      - run: uv run pytest -m "integration and not tei"
+
+  manifests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        overlay: [cpu, gpu]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/${{ matrix.overlay }} > manifests.yaml
+      # The manifests get published; `make k8s-up` creates the Secret from .env.
+      - name: No Secret in the manifests
+        run: |
+          if grep -q '^kind: Secret' manifests.yaml; then
+            echo "::error::The rendered manifests contain a Secret."
+            exit 1
+          fi
+      - name: kubeconform
+        run: docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary -kubernetes-version 1.35.0 < manifests.yaml
+
+  # Builds the images without pushing them.
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make image-cpu
+      - run: docker build -f deploy/docker/postgres.Dockerfile -t financial-rag-postgres:dev deploy/docker
+      - run: docker run --rm financial-rag:dev-cpu financial-rag --help

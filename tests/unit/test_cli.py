@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -843,7 +844,9 @@ def test_eval_judge_labels_draws_from_dev_only() -> None:
     result = runner.invoke(cli.app, ["eval", "judge-labels", "--split", "test"])
 
     assert result.exit_code == 2
-    assert "No such option: --split" in result.output
+    # Typer colors its errors on GitHub Actions, with codes inside the text.
+    output = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "No such option: --split" in output
 
 
 def test_sec_download_needs_the_sec_user_agent(

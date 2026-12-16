@@ -19,3 +19,9 @@ repos:
       - id: detect-private-key
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+  # Keys and passwords in the staged changes; by pattern, so a simple password
+  # can pass.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

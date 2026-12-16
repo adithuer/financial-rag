@@ -84,7 +84,7 @@ Docker Compose runs the services our code talks to, defined in `compose.yaml`. O
 - `make up` – start the services and wait until each one is healthy
 - `make down` – stop them; data stays in the named volumes
 - `make db-shell` – open `psql` in the Postgres container
-- `make models` – download Docling's layout and table models into `docling_models` (about 670 MB), the LLM (`llm.model` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. Parsing loads Docling's models only from that folder and runs no OCR. `financial-rag worker` loads them before it takes its first job, and stops if they are missing. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
+- `make models` – download Docling's layout and table models and RapidOCR's models into `docling_models` (about 700 MB), the LLM (`llm.model` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. Parsing loads these models only from that folder; it runs OCR only with `parsing.ocr: true`. `financial-rag worker` loads them before it takes its first job, and stops if they are missing. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
 
 | Service | Port | What it does |
 | --- | --- | --- |

@@ -54,25 +54,23 @@ def test_models_come_from_the_given_folder_and_ocr_is_off(tmp_path: Path) -> Non
     assert options.do_ocr is False
 
 
-def test_ocr_reads_broken_pages_with_the_models_rapidocr_ships(
+def test_ocr_reads_broken_pages_with_models_from_the_given_folder(
     tmp_path: Path,
 ) -> None:
     parser = Parser(tmp_path, tmp_path / "parsed", ocr=True)
 
     options = parser.converter.format_to_options[InputFormat.PDF].pipeline_options
+    assert options.artifacts_path == tmp_path
     assert options.do_ocr is True
     ocr = options.ocr_options
     assert isinstance(ocr, RapidOcrOptions)
     assert ocr.replace_broken_text_layer is True
     assert ocr.backend == "torch"
-    for path in (
-        ocr.det_model_path,
-        ocr.rec_model_path,
-        ocr.rec_keys_path,
-        ocr.cls_model_path,
-    ):
-        assert path is not None
-        assert Path(path).is_file()
+    # No path of its own, so Docling looks in artifacts_path.
+    assert ocr.det_model_path is None
+    assert ocr.rec_model_path is None
+    assert ocr.rec_keys_path is None
+    assert ocr.cls_model_path is None
 
 
 def test_output_with_ocr_is_saved_and_reused_under_its_own_name(

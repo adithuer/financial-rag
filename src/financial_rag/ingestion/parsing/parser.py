@@ -1,7 +1,6 @@
 import gzip
 import hashlib
 import itertools
-from importlib.resources import files
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -40,7 +39,7 @@ class Parser:
 
         Without OCR, the text comes from the PDF's text layer. With OCR, Docling
         also reads regions that have no PDF text, and whole pages whose text its
-        check finds broken, with the models RapidOCR's package ships.
+        check finds broken, with RapidOCR's models from the same folder.
         Docling's output is saved in `parsed_root`, named after the PDF's hash;
         with OCR as <hash>.ocr.json.gz, so the two outputs never mix.
         """
@@ -214,20 +213,12 @@ class TableExtractor:
 
 
 def _rapidocr_options() -> RapidOcrOptions:
-    """RapidOCR with the models its package ships, run by PyTorch, which Docling
-    needs anyway (onnxruntime, its default, isn't installed).
+    """RapidOCR run by PyTorch, which Docling needs anyway (onnxruntime, its
+    default, isn't installed). Docling finds its models in <models>/RapidOcr.
 
     Pages whose text Docling's check finds broken are read in full by OCR.
     """
-    models = files("rapidocr") / "models"
-    return RapidOcrOptions(
-        backend="torch",
-        det_model_path=str(models / "PP-OCRv6_det_small.pth"),
-        rec_model_path=str(models / "PP-OCRv6_rec_small.pth"),
-        rec_keys_path=str(models / "ppocrv6_dict.txt"),
-        cls_model_path=str(models / "ch_ppocr_mobile_v2.0_cls_mobile.pth"),
-        replace_broken_text_layer=True,
-    )
+    return RapidOcrOptions(backend="torch", replace_broken_text_layer=True)
 
 
 def _strip(text: str) -> str:
