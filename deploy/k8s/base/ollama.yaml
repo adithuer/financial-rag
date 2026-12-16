@@ -1,0 +1,57 @@
+# Ollama, the LLM server, with the models `make models` pulled into Compose's
+# volume, mounted into the k3d node at /models/ollama.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+spec:
+  selector:
+    app: ollama
+  ports:
+    - port: 11434
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+spec:
+  replicas: 1
+  # Never two copies at once, each with the model in memory.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.13
+          env:
+            # llm.context_tokens in conf/config.yaml; without it, Ollama uses 4,096.
+            - name: OLLAMA_CONTEXT_LENGTH
+              value: "8192"
+          ports:
+            - containerPort: 11434
+          volumeMounts:
+            - name: models
+              mountPath: /root/.ollama
+          # "Ollama is running" once the server answers.
+          readinessProbe:
+            httpGet: {path: /, port: 11434}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: 11434}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "8", memory: 8Gi}
+      volumes:
+        - name: models
+          hostPath:
+            path: /models/ollama
+            type: Directory

@@ -1,0 +1,27 @@
+# The GPU images, for a machine with k3s, the NVIDIA Container Toolkit and the
+# NVIDIA device plugin (docs/kubernetes.md); k3d has no GPU. The app image's
+# tag matches the Makefile's VERSION (dev by default).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: financial-rag
+    newTag: dev-gpu
+  - name: financial-rag-postgres
+    newTag: dev
+  # TEI's CUDA image is built for one GPU architecture and one CPU, as in
+  # compose.gpu.yaml: 86 for Ampere cards on x86-64, 121 for the GB10 of a
+  # DGX Spark on ARM64.
+  - name: ghcr.io/huggingface/text-embeddings-inference
+    newTag: 86-1.9.4
+
+# One GPU for each of these; a machine with one GPU needs the device plugin's
+# time-slicing so that all four get it.
+patches:
+  - path: gpu.yaml
+    target:
+      kind: Deployment
+      name: ollama|embeddings|reranker|worker

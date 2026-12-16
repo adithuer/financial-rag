@@ -1,0 +1,44 @@
+# Brings the database to the newest migration. `make k8s-up` deletes it before
+# each apply, as a Job can't be changed in place; api and worker wait for its
+# result with `financial-rag db wait`.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+spec:
+  # Retries with growing waits while Postgres starts, by restarting the
+  # container in the same pod, so failed attempts leave no pods behind.
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: financial-rag
+          command: ["financial-rag", "db", "upgrade"]
+          env:
+            - name: CONFIG_FILE
+              value: /etc/financial-rag/config.yaml:/etc/financial-rag/docker.yaml
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_USER}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_PASSWORD}
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_DB}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/financial-rag
+              readOnly: true
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+      volumes:
+        - name: config
+          configMap:
+            name: config

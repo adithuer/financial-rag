@@ -98,7 +98,7 @@ Open WebUI stores user accounts and chat histories in its volume, so back it up 
 
 The first `make up` downloads the model weights into the volumes, which takes several minutes.
 
-Offline mode covers Open WebUI only. TEI has no offline switch: it downloads only files missing from its volume, so after `make models` it starts without internet access. Blocking outbound traffic altogether is part of the Kubernetes setup (step 26).
+Offline mode covers Open WebUI only. TEI has no offline switch: it downloads only files missing from its volume, so after `make models` it starts without internet access. Compose doesn't block outbound traffic; in Kubernetes, no pod can reach the internet (see below).
 
 ### GPU
 
@@ -120,3 +120,10 @@ Everyone logs in with their own pgAdmin account. `PGADMIN_DEFAULT_EMAIL` and `PG
 The server `financial-rag` is shared: every account sees it, but each has its own Postgres username and password for it. The admin's username is `POSTGRES_USER`; the others start with the placeholder `your-postgres-user` and set their own under *Properties → Connection*. pgAdmin asks for the password at the first connection; with "Save password" it keeps it for that account only.
 
 Accounts and settings live in the volume `pgadmin-data`, which `down` keeps. pgAdmin registers the server only when the volume is new, so after changing `POSTGRES_USER` or `POSTGRES_DB`, remove it with `docker compose -f compose.pgadmin.yaml down -v`, which also deletes all pgAdmin accounts.
+
+## Kubernetes
+
+The whole system also runs in Kubernetes, from the manifests in `deploy/k8s/`, with no pod able to reach the internet. [docs/kubernetes.md](docs/kubernetes.md) describes the setup, the import, Open WebUI and the GPU machine.
+
+- `make k8s-up` – build the images, create a local k3d cluster with them and the models from `make models`, apply the `cpu` overlay, and wait until everything is ready
+- `make k8s-down` – delete the cluster with its database and Open WebUI accounts; `.data/` and Compose's volumes stay

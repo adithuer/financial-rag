@@ -19,7 +19,7 @@ import yaml
 from alembic import command
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from financial_rag.api.app import create_app
 from financial_rag.config import (
@@ -28,7 +28,7 @@ from financial_rag.config import (
     config_files,
     load_settings,
 )
-from financial_rag.db.migrate import alembic_config
+from financial_rag.db.migrate import alembic_config, at_head
 from financial_rag.db.models import Document
 from financial_rag.db.session import (
     create_database,
@@ -235,6 +235,29 @@ def db_upgrade(ctx: typer.Context, revision: str = typer.Argument("head")) -> No
 def db_downgrade(ctx: typer.Context, revision: str) -> None:
     """Undo migrations down to REVISION, for example `base` for an empty database."""
     command.downgrade(alembic_config(ctx.obj), revision)
+
+
+# Seconds between two checks of `db wait`.
+DB_WAIT_SECONDS = 2
+
+
+@db_app.command("wait")
+def db_wait(ctx: typer.Context) -> None:
+    """Wait until the database is at the newest migration, such as after the
+    migrate Job in Kubernetes."""
+    settings: Settings = ctx.obj
+    waiting = False
+    while True:
+        try:
+            if asyncio.run(at_head(settings)):
+                return
+        except (SQLAlchemyError, OSError):
+            # Not reachable yet, for example while Postgres starts.
+            pass
+        if not waiting:
+            typer.echo("Waiting for the database to reach the newest migration")
+            waiting = True
+        time.sleep(DB_WAIT_SECONDS)
 
 
 @db_app.command("revision")

@@ -1,0 +1,34 @@
+# Everything both overlays share. Rendered with
+# kubectl kustomize --load-restrictor LoadRestrictionsNone <overlay>, because
+# the config and the secrets come from files outside this folder.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: financial-rag
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - migrate.yaml
+  - ollama.yaml
+  - embeddings.yaml
+  - reranker.yaml
+  - api.yaml
+  - worker.yaml
+  - import.yaml
+  - open-webui.yaml
+  - network-policies.yaml
+
+# Mounted at /etc/financial-rag/ and named by CONFIG_FILE. The name gets a hash
+# of the content, so a changed file restarts the pods that mount it.
+configMapGenerator:
+  - name: config
+    files:
+      - config.yaml=../../../conf/config.yaml
+      - docker.yaml=../../../conf/docker.yaml
+
+# The same .env that Compose reads, which git ignores: POSTGRES_*, API_KEY and
+# WEBUI_SECRET_KEY. Each pod takes only the keys it needs.
+secretGenerator:
+  - name: secrets
+    envs:
+      - ../../../.env

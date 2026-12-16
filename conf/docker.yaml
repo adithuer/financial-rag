@@ -1,8 +1,10 @@
 # The values that differ in a container, merged over config.yaml key by key:
 # CONFIG_FILE=conf/config.yaml:conf/docker.yaml (compose.yaml's app profile).
+# The Kubernetes manifests (deploy/k8s/) mount it too, with the same service
+# names and mount paths.
 
 database:
-  # The services' names in compose.yaml.
+  # The services' names in compose.yaml and deploy/k8s/.
   host: postgres
 
 llm:

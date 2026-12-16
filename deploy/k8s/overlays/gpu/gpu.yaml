@@ -1,0 +1,8 @@
+# The NVIDIA runtime and one GPU for the pod's only container. For GPUs,
+# Kubernetes takes the request from the limit.
+- op: add
+  path: /spec/template/spec/runtimeClassName
+  value: nvidia
+- op: add
+  path: /spec/template/spec/containers/0/resources/limits/nvidia.com~1gpu
+  value: 1

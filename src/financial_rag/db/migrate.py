@@ -3,9 +3,12 @@
 from pathlib import Path
 
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from alembic.runtime.environment import NameFilterParentNames, NameFilterType
+from alembic.script import ScriptDirectory
 
 from financial_rag.config import Settings
+from financial_rag.db.session import create_engine
 
 # Relative to the working directory, like conf/config.yaml.
 PYPROJECT_FILE = Path("pyproject.toml")
@@ -33,3 +36,17 @@ def alembic_config(settings: Settings) -> Config:
     config = Config(toml_file=PYPROJECT_FILE)
     config.attributes["settings"] = settings
     return config
+
+
+async def at_head(settings: Settings) -> bool:
+    """Whether the database is at the newest migration in migrations/."""
+    heads = set(ScriptDirectory.from_config(alembic_config(settings)).get_heads())
+    engine = create_engine(settings)
+    try:
+        async with engine.connect() as connection:
+            current = await connection.run_sync(
+                lambda sync: MigrationContext.configure(sync).get_current_heads()
+            )
+    finally:
+        await engine.dispose()
+    return set(current) == heads

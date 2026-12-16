@@ -1,0 +1,102 @@
+# The worker: parses, chunks and embeds the queued documents. It reads the
+# archive and Docling's models from the k3d node and writes Docling's output
+# to its own volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: parsed
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  # The volume takes one pod at a time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      # Until the migrate Job has brought the database to the newest migration.
+      initContainers:
+        - name: db-wait
+          image: financial-rag
+          command: ["financial-rag", "db", "wait"]
+          env:
+            - name: CONFIG_FILE
+              value: /etc/financial-rag/config.yaml:/etc/financial-rag/docker.yaml
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_USER}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_PASSWORD}
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_DB}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/financial-rag
+              readOnly: true
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+      # No probes: the worker has no port, and it stops by itself before its
+      # first job if the embeddings service or Docling's models are missing.
+      containers:
+        - name: worker
+          image: financial-rag
+          command: ["financial-rag", "worker"]
+          env:
+            - name: CONFIG_FILE
+              value: /etc/financial-rag/config.yaml:/etc/financial-rag/docker.yaml
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_USER}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_PASSWORD}
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_DB}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/financial-rag
+              readOnly: true
+            - name: archive
+              mountPath: /data/archive
+              readOnly: true
+            - name: docling-models
+              mountPath: /models/docling
+              readOnly: true
+            - name: parsed
+              mountPath: /data/parsed
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {cpu: "4", memory: 6Gi}
+      volumes:
+        - name: config
+          configMap:
+            name: config
+        - name: archive
+          hostPath:
+            path: /data/archive
+            type: Directory
+        - name: docling-models
+          hostPath:
+            path: /models/docling
+            type: Directory
+        - name: parsed
+          persistentVolumeClaim:
+            claimName: parsed

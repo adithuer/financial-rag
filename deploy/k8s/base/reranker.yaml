@@ -1,0 +1,60 @@
+# TEI with bge-reranker-v2-m3, its weights from Compose's volume, mounted into
+# the k3d node at /models/reranker.
+apiVersion: v1
+kind: Service
+metadata:
+  name: reranker
+spec:
+  selector:
+    app: reranker
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reranker
+spec:
+  replicas: 1
+  # Never two copies at once, each with the model in memory.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: reranker
+  template:
+    metadata:
+      labels:
+        app: reranker
+    spec:
+      containers:
+        - name: reranker
+          image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
+          # As in compose.yaml: question and chunk together may have 2,048
+          # tokens; longer pairs are rejected, not cut off.
+          args: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-batch-tokens", "2048"]
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: models
+              mountPath: /data
+          # Loading the model takes a while; the other probes start after it.
+          startupProbe:
+            httpGet: {path: /health, port: 80}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: 80}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: 80}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: "1", memory: 3Gi}
+            limits: {cpu: "4", memory: 6Gi}
+      volumes:
+        - name: models
+          hostPath:
+            path: /models/reranker
+            type: Directory

@@ -1,0 +1,60 @@
+# Text Embeddings Inference (TEI) with bge-m3, its weights from Compose's
+# volume, mounted into the k3d node at /models/embeddings.
+apiVersion: v1
+kind: Service
+metadata:
+  name: embeddings
+spec:
+  selector:
+    app: embeddings
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embeddings
+spec:
+  replicas: 1
+  # Never two copies at once, each with the model in memory.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: embeddings
+  template:
+    metadata:
+      labels:
+        app: embeddings
+    spec:
+      containers:
+        - name: embeddings
+          image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
+          # As in compose.yaml: also TEI's input limit, enough for chunks of up
+          # to 1,024 tokens.
+          args: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "2048"]
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: models
+              mountPath: /data
+          # Loading the model takes a while; the other probes start after it.
+          startupProbe:
+            httpGet: {path: /health, port: 80}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: 80}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: 80}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: "1", memory: 3Gi}
+            limits: {cpu: "4", memory: 6Gi}
+      volumes:
+        - name: models
+          hostPath:
+            path: /models/embeddings
+            type: Directory

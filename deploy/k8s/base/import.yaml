@@ -1,0 +1,55 @@
+# Registers the PDFs in the archive and queues them for the worker. Suspended,
+# so it runs only when started by hand:
+# kubectl create job -n financial-rag import-<n> --from=cronjob/import
+# The metadata file lies in the archive, next to the PDFs it describes.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: import
+spec:
+  suspend: true
+  # Never reached while suspended; a CronJob needs one.
+  schedule: "0 0 1 1 *"
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app: import
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: import
+              image: financial-rag
+              command: ["financial-rag", "import", "--metadata", "/data/archive/metadata.csv"]
+              env:
+                - name: CONFIG_FILE
+                  value: /etc/financial-rag/config.yaml:/etc/financial-rag/docker.yaml
+                - name: POSTGRES_USER
+                  valueFrom:
+                    secretKeyRef: {name: secrets, key: POSTGRES_USER}
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: secrets, key: POSTGRES_PASSWORD}
+                - name: POSTGRES_DB
+                  valueFrom:
+                    secretKeyRef: {name: secrets, key: POSTGRES_DB}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/financial-rag
+                  readOnly: true
+                - name: archive
+                  mountPath: /data/archive
+                  readOnly: true
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+          volumes:
+            - name: config
+              configMap:
+                name: config
+            - name: archive
+              hostPath:
+                path: /data/archive
+                type: Directory

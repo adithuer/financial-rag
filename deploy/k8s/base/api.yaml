@@ -1,0 +1,92 @@
+# The API: our own routes and the OpenAI-compatible ones for Open WebUI. It
+# reads nothing from the archive, so the archive isn't mounted.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      # Until the migrate Job has brought the database to the newest migration.
+      initContainers:
+        - name: db-wait
+          image: financial-rag
+          command: ["financial-rag", "db", "wait"]
+          env:
+            - name: CONFIG_FILE
+              value: /etc/financial-rag/config.yaml:/etc/financial-rag/docker.yaml
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_USER}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_PASSWORD}
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_DB}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/financial-rag
+              readOnly: true
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+      containers:
+        - name: api
+          image: financial-rag
+          command: ["financial-rag", "api"]
+          env:
+            - name: CONFIG_FILE
+              value: /etc/financial-rag/config.yaml:/etc/financial-rag/docker.yaml
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_USER}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_PASSWORD}
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: {name: secrets, key: POSTGRES_DB}
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef: {name: secrets, key: API_KEY}
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /etc/financial-rag
+              readOnly: true
+          # /health checks the database and the LLM server: without them the
+          # API takes no traffic, but a restart wouldn't bring them back.
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+            periodSeconds: 10
+            timeoutSeconds: 15
+          livenessProbe:
+            tcpSocket: {port: 8080}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+      volumes:
+        - name: config
+          configMap:
+            name: config
