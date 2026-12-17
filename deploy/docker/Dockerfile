@@ -28,6 +28,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # Final stage: no uv, no compilers.
 FROM python:3.13-slim-trixie
+# Debian's fixes since the base image was built. pip goes, as nothing uses it
+# and its bundled packages have known vulnerabilities.
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y --root-user-action=ignore pip
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
