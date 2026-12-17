@@ -1,0 +1,81 @@
+# Builds, scans and publishes the images for a version tag such as v0.1.0.
+# Started by hand, it only builds and scans.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions: {}
+
+jobs:
+  images:
+    name: image (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: cpu
+            repository: financial-rag
+            suffix: -cpu
+            build: make image-cpu
+          - name: gpu
+            repository: financial-rag
+            suffix: -gpu
+            build: make image-gpu
+          - name: postgres
+            repository: financial-rag-postgres
+            suffix: ""
+            build: docker build -f deploy/docker/postgres.Dockerfile -t "financial-rag-postgres:$VERSION" deploy/docker
+    env:
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      REPORT: trivy-${{ matrix.name }}.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tag without its v, or dev when started by hand.
+      - name: Set the version
+        run: |
+          version=dev
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=${{ matrix.repository }}:$version${{ matrix.suffix }}" >> "$GITHUB_ENV"
+      # The GPU image takes about 10 GB, so unused tools of the runner go.
+      - name: Free disk space
+        if: matrix.name == 'gpu'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+      - run: ${{ matrix.build }}
+      # Trivy reads the image from a file, so it needs no access to Docker.
+      - name: Save the image for Trivy
+        run: |
+          mkdir scan
+          docker save "$IMAGE" -o scan/image.tar
+      - name: Write the full report
+        run: |
+          docker run --rm -v "$PWD/scan:/scan" "$TRIVY" image --input /scan/image.tar \
+            --cache-dir /scan/cache --scanners vuln --format table --output "/scan/$REPORT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-${{ matrix.name }}
+          path: scan/${{ env.REPORT }}
+          if-no-files-found: error
+      - name: Stop on high or critical vulnerabilities with a fix
+        run: |
+          docker run --rm -v "$PWD/scan:/scan" "$TRIVY" image --input /scan/image.tar \
+            --cache-dir /scan/cache --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1
+      - name: Push the image
+        if: github.ref_type == 'tag'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          target="ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE" "$target"
+          docker push "$target"

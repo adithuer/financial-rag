@@ -25,6 +25,12 @@ spec:
       labels:
         app: postgres
     spec:
+      # The image's user postgres; fsGroup lets it write to the volume.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
       containers:
         - name: postgres
           image: financial-rag-postgres
