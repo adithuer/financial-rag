@@ -1467,14 +1467,26 @@ async def _evaluate_answers(
 
 
 async def _served_model(settings: Settings) -> dict[str, Any]:
-    """The LLM server's entry for the configured model in /v1/models."""
+    """The LLM server's entry for the configured model in /v1/models; for
+    Ollama with the model's digest from /api/tags, its revision, as a tag can
+    point to new weights after a pull."""
+    url, model = settings.llm.url.rstrip("/"), settings.llm.model
     async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.get(settings.llm.url.rstrip("/") + "/models")
+        response = await client.get(url + "/models")
         response.raise_for_status()
-    for entry in response.json()["data"]:
-        if entry["id"] == settings.llm.model:
-            return dict(entry)
-    raise ValueError(f"{settings.llm.url} doesn't serve {settings.llm.model}")
+        entries = [e for e in response.json()["data"] if e["id"] == model]
+        if not entries:
+            raise ValueError(f"{settings.llm.url} doesn't serve {model}")
+        entry = dict(entries[0])
+        if settings.llm.server == "ollama":
+            tags = await client.get(url.removesuffix("/v1") + "/api/tags")
+            tags.raise_for_status()
+            [entry["digest"]] = [
+                each["digest"]
+                for each in tags.json()["models"]
+                if each["name"] == model
+            ]
+    return entry
 
 
 async def _info(service: httpx.AsyncClient) -> dict[str, Any]:

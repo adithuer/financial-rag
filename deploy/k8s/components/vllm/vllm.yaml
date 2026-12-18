@@ -1,0 +1,115 @@
+# vLLM, the LLM server instead of Ollama, with the weights `make models`
+# downloaded into Compose's volume, mounted into the node at /models/vllm. The
+# image and the start flags as in compose.vllm.yaml; model, revision and
+# context as in conf/config.yaml (tests/unit/test_manifests.py compares them).
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+spec:
+  selector:
+    app: vllm
+  ports:
+    - port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+spec:
+  replicas: 1
+  # Never two copies at once, each with the model in memory.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm
+  template:
+    metadata:
+      labels:
+        app: vllm
+    spec:
+      runtimeClassName: nvidia
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+          args:
+            - Qwen/Qwen3-4B-Instruct-2507
+            - --revision
+            - cdbee75f17c01a7cc42f958dc650907174af0554
+            - --served-model-name
+            - Qwen/Qwen3-4B-Instruct-2507
+            # llm.context_tokens.
+            - --max-model-len
+            - "8192"
+            # A fixed cache of 10 GiB, which skips measuring the free memory
+            # while vLLM starts (decisions.md, 2026-12-17).
+            - --kv-cache-memory-bytes
+            - "10737418240"
+            - --gpu-memory-utilization
+            - "0.2"
+            # Qwen3's tool calls.
+            - --enable-auto-tool-choice
+            - --tool-call-parser
+            - hermes
+          env:
+            - name: HF_HUB_OFFLINE
+              value: "1"
+            # vLLM sends usage statistics by default.
+            - name: VLLM_NO_USAGE_STATS
+              value: "1"
+            - name: DO_NOT_TRACK
+              value: "1"
+          ports:
+            - containerPort: 8000
+          volumeMounts:
+            # The Hugging Face weights and vLLM's compiled model.
+            - name: models
+              mountPath: /root/.cache
+            # Shared memory between vLLM's processes, instead of the host's.
+            - name: shm
+              mountPath: /dev/shm
+          # Loading and compiling the model takes minutes: up to 15 here.
+          startupProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 90
+          # /health reports only on vLLM's own engine.
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 6
+          # The weights (8 GB) and the cache (10 GiB) may count as the pod's
+          # memory where the GPU shares it, as on the DGX Spark.
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "8", memory: 24Gi, nvidia.com/gpu: 1}
+      volumes:
+        - name: models
+          hostPath:
+            path: /models/vllm
+            type: Directory
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vllm
+spec:
+  podSelector:
+    matchLabels:
+      app: vllm
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api
+      ports:
+        - {protocol: TCP, port: 8000}

@@ -14,13 +14,23 @@ database:
   port: 5432
 
 llm:
-  # The server's OpenAI-compatible API: Ollama, as published by compose.yaml.
-  # vLLM: http://<host>:8000/v1, with model set to its Hugging Face name.
-  url: http://localhost:11434/v1
-  # Ollama model tag; `make models` pulls it. Must support tool calling.
-  # Without thinking: plain qwen3:4b is Qwen3-4B-Thinking-2507, which always
-  # thinks. vLLM: Qwen/Qwen3-4B-Instruct-2507.
-  model: qwen3:4b-instruct-2507-q4_K_M
+  # The LLM server: ollama or vllm. Only its block below is read. vLLM needs
+  # an NVIDIA GPU with room for the model's 8 GB of weights and its cache.
+  server: ollama
+  # url: the server's OpenAI-compatible API on this machine.
+  # model: must support tool calling.
+  ollama:
+    url: http://localhost:11434/v1
+    # Ollama model tag; `make models` pulls it. Without thinking: plain
+    # qwen3:4b is Qwen3-4B-Thinking-2507, which always thinks.
+    model: qwen3:4b-instruct-2507-q4_K_M
+  vllm:
+    url: http://localhost:8083/v1
+    # The same model on Hugging Face, in bf16 instead of Ollama's 4 bits, so
+    # the two servers' answers differ.
+    model: Qwen/Qwen3-4B-Instruct-2507
+    # The model's commit.
+    revision: cdbee75f17c01a7cc42f958dc650907174af0554
   temperature: 0
   # Tokens the server holds per request, prompt and answer together. The
   # server sets it, not the request: OLLAMA_CONTEXT_LENGTH in compose.yaml,

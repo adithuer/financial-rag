@@ -1,0 +1,11 @@
+# The gpu overlay with vLLM instead of Ollama, for llm.server: vllm in
+# conf/config.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: financial-rag
+
+resources:
+  - ../gpu
+
+components:
+  - ../../components/vllm

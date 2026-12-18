@@ -3,8 +3,8 @@ Spark (step 23).
 
 Checks the GPU and TEI, downloads the benchmarks and the SEC's company facts,
 brings FinanceBench's database up to date (the migration of company_metrics,
-the import that marks the annual reports), starts Ollama with the instruct
-model, runs `financial-rag eval all-companies` and packs the results to bring
+the import that marks the annual reports), starts the LLM server,
+llm.server's, with the instruct model, runs `financial-rag eval all-companies` and packs the results to bring
 back. docs/evaluation.md says how to prepare the machine. Run from the project
 root:
 
@@ -21,7 +21,7 @@ import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from eval_answers import GPU_COMPOSE, start_ollama
+from eval_answers import GPU_COMPOSE, server_name, start_llm
 from eval_retrieval import CONFIG, Steps, check_machine, databases, timed
 
 from financial_rag.config import load_settings
@@ -55,8 +55,8 @@ def main() -> None:
         steps.run("import", files, "import", "--metadata", str(metadata))
         steps.run("worker", files, "worker", "--until-done", workers=args.workers)
     llm = settings.llm
-    with timed(f"Ollama with {llm.model}, {llm.context_tokens:,} tokens"):
-        start_ollama(GPU_COMPOSE, llm.url, llm.model, llm.context_tokens, args)
+    with timed(f"{server_name(llm)} with {llm.model}"):
+        start_llm(GPU_COMPOSE, llm, args)
     command = ["eval", "all-companies", "--split", args.split]
     for run in args.run or ():
         command += ["--run", run]
