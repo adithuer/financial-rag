@@ -1,0 +1,46 @@
+# vLLM instead of Ollama, for the gpu overlay (overlays/gpu-vllm): adds vllm,
+# deletes ollama's Deployment, Service and NetworkPolicy, and lets api reach
+# vllm instead of ollama.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - vllm.yaml
+
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ollama
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: ollama
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: ollama
+  # api's second egress rule is the one to ollama; the test fails the render
+  # if it isn't.
+  - target:
+      kind: NetworkPolicy
+      name: api
+    patch: |-
+      - op: test
+        path: /spec/egress/1/to/0/podSelector/matchLabels/app
+        value: ollama
+      - op: replace
+        path: /spec/egress/1
+        value:
+          to:
+            - podSelector:
+                matchLabels:
+                  app: vllm
+          ports:
+            - {protocol: TCP, port: 8000}

@@ -155,6 +155,27 @@ def test_a_run_with_another_setup_isnt_resumed(
         start_files(tmp_path, "search", info.model_copy(update=change), resume=True)
 
 
+def test_a_run_resumes_on_a_new_model_entry_from_vllm(
+    tmp_path: Path, info: AnswerRunInfo
+) -> None:
+    entry = {"id": "Qwen/Qwen3-4B-Instruct-2507", "max_model_len": 8192}
+    first = info.model_copy(
+        update={"model": entry | {"created": 1, "permission": [{"id": "a"}]}}
+    )
+    start_files(tmp_path, "search", first, resume=False)
+    later = info.model_copy(
+        update={"model": entry | {"created": 2, "permission": [{"id": "b"}]}}
+    )
+
+    start_files(tmp_path, "search", later, resume=True)
+
+    with pytest.raises(ValueError, match="ran with another model"):
+        changed = later.model_copy(
+            update={"model": later.model | {"max_model_len": 4096}}
+        )
+        start_files(tmp_path, "search", changed, resume=True)
+
+
 def test_nothing_to_resume(tmp_path: Path, info: AnswerRunInfo) -> None:
     with pytest.raises(ValueError, match="Nothing to resume"):
         start_files(tmp_path, "search", info, resume=True)

@@ -8,7 +8,10 @@ database:
   host: postgres
 
 llm:
-  url: http://ollama:11434/v1
+  ollama:
+    url: http://ollama:11434/v1
+  vllm:
+    url: http://vllm:8000/v1
 
 embeddings:
   url: http://embeddings:80

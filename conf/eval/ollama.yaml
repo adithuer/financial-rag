@@ -1,0 +1,5 @@
+# Ollama whatever llm.server in conf/config.yaml says, over conf/config.yaml:
+# the server of the judges of FinanceBench's text answers (scripts/eval_judge.py).
+
+llm:
+  server: ollama

@@ -6,7 +6,12 @@ import pytest
 from pydantic import ValidationError
 
 from financial_rag import config
-from financial_rag.config import LoggingSettings, Settings, load_settings
+from financial_rag.config import (
+    LlmSettings,
+    LoggingSettings,
+    Settings,
+    load_settings,
+)
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "conf" / "config.yaml"
 REPO_EVAL = REPO_CONFIG.parent / "eval"
@@ -306,6 +311,98 @@ def test_repository_model_config_files(
     assert settings.model_dump(exclude={"llm"}) == base.model_dump(exclude={"llm"})
 
 
+@pytest.mark.parametrize(
+    ("server", "local", "container", "model", "revision"),
+    [
+        (
+            "ollama",
+            "http://localhost:11434/v1",
+            "http://ollama:11434/v1",
+            "qwen3:4b-instruct-2507-q4_K_M",
+            None,
+        ),
+        (
+            "vllm",
+            "http://localhost:8083/v1",
+            "http://vllm:8000/v1",
+            "Qwen/Qwen3-4B-Instruct-2507",
+            "cdbee75f17c01a7cc42f958dc650907174af0554",
+        ),
+    ],
+)
+def test_llm_server_chooses_the_url_and_the_model(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    server: str,
+    local: str,
+    container: str,
+    model: str,
+    revision: str | None,
+) -> None:
+    choice = isolated / "server.yaml"
+    choice.write_text(f"llm:\n  server: {server}\n", encoding="utf-8")
+    docker = str(REPO_CONFIG.parent / "docker.yaml")
+    for files, url in (([], local), ([docker], container)):
+        monkeypatch.setenv(
+            "CONFIG_FILE", config_files(str(REPO_CONFIG), *files, str(choice))
+        )
+        llm = Settings().llm
+        assert (llm.server, llm.url) == (server, url)
+        assert (llm.model, llm.revision) == (model, revision)
+
+
+@pytest.mark.parametrize(
+    ("eval_file", "llm", "message"),
+    [
+        ("llm-larger.yaml", "server: vllm", "set no model for it"),
+        ("llm-thinking.yaml", "server: vllm", "set no model for it"),
+        (None, "model: qwen3:4b", "llm.model belongs in the block"),
+        (None, "server: openai", "'ollama' or 'vllm'"),
+    ],
+)
+def test_wrong_llm_settings_stop(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    eval_file: str | None,
+    llm: str,
+    message: str,
+) -> None:
+    override = isolated / "override.yaml"
+    override.write_text(f"llm:\n  {llm}\n", encoding="utf-8")
+    files = [str(REPO_EVAL / eval_file)] if eval_file else []
+    monkeypatch.setenv(
+        "CONFIG_FILE", config_files(str(REPO_CONFIG), *files, str(override))
+    )
+    with pytest.raises(ValidationError, match=message):
+        Settings()
+
+
+def test_repository_ollama_config_file_chooses_ollama_over_vllm(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    choice = isolated / "server.yaml"
+    choice.write_text("llm:\n  server: vllm\n", encoding="utf-8")
+    monkeypatch.setenv(
+        "CONFIG_FILE",
+        config_files(str(REPO_CONFIG), str(choice), str(REPO_EVAL / "ollama.yaml")),
+    )
+    llm = Settings().llm
+    assert (llm.server, llm.url) == ("ollama", "http://localhost:11434/v1")
+
+
+def test_llm_settings_of_old_result_files_ran_on_ollama() -> None:
+    old = {
+        "url": "http://localhost:11434/v1",
+        "model": "qwen3:4b-instruct-2507-q4_K_M",
+        "temperature": 0,
+        "context_tokens": 8192,
+        "answer_tokens": 512,
+        "timeout_seconds": 600,
+    }
+    llm = LlmSettings.model_validate(old)
+    assert llm.model_dump() == old | {"server": "ollama", "revision": None}
+
+
 # Each chunking variant of step 17, as conf/eval/<dataset>-<variant>.yaml: the
 # one setting it changes.
 VARIANTS: dict[str, dict[str, Any]] = {
@@ -359,6 +456,7 @@ def test_every_eval_config_file_is_tested() -> None:
             "financebench",
             "finqa",
             "ocr",
+            "ollama",
             "tatdqa",
             *(f"llm-{name}" for name in MODELS),
             *(f"{dataset}-{variant}" for dataset, variant in VARIANT_FILES),

@@ -259,7 +259,7 @@ uv sync --locked
 echo "TEI_GPU=121" >> .env      # TEI's image for the GB10 (compose.gpu.yaml)
 # For step 23 only: the SEC asks for a name and an email in each request.
 echo 'SEC_USER_AGENT="<name> <email>"' >> .env
-GPU=1 make models               # Docling's, TEI's and Ollama's model files
+GPU=1 make models               # Docling's, TEI's and the LLM server's model files
 GPU=1 make up
 ```
 
@@ -344,6 +344,8 @@ Results go to `.data/eval/<dataset>/answers_<split>/<model>/<run>.jsonl` and `.j
 | `larger` | `qwen3:30b-a3b-instruct-2507-q4_K_M` | `conf/eval/llm-larger.yaml` | all six |
 | `thinking` | `qwen3:4b-thinking-2507-q4_K_M` | `conf/eval/llm-thinking.yaml` | `search`, the run its rule decides on |
 
+The scripts start the LLM server `llm.server` in `conf/config.yaml` names. vLLM runs only the instruct model, as `Qwen/Qwen3-4B-Instruct-2507` in bf16 at the revision in `conf/config.yaml`, so its answers differ from Ollama's 4-bit model; its results go to their own folder. With `vllm`, `scripts/eval_answers.py` runs only the instruct model, and `--model larger` or `--model thinking` stops at once. Each run's `.json` records the server, the model and its revision; for Ollama, which has no revision, the model's digest from `/api/tags`.
+
 Ollama sets the context per server, not per request: the thinking model has 20,480 tokens (12,288 more for its reasoning, so the sources keep the same room), the others 8,192. Started by hand, it needs Ollama restarted with that context, `OLLAMA_CONTEXT_LENGTH=20480 GPU=1 make up`.
 
 ### On a DGX Spark
@@ -355,9 +357,9 @@ uv run python scripts/eval_answers.py            # --dry-run prints the commands
 ```
 
 1. **Checks, benchmark data and the FinQA and TAT-DQA databases,** as `scripts/eval_retrieval.py` does; done steps do nothing.
-2. **Each model:** Ollama is restarted with the model's context, the model pulled if missing and loaded; the script stops unless Ollama reports that context and holds the whole model on the GPU.
+2. **Each model:** Ollama is restarted with the model's context, the model pulled if missing and loaded; the script stops unless Ollama reports that context and holds the whole model on the GPU. With vLLM, the Ollama container is removed and `vllm` started with the model, its revision and the context from `conf/config.yaml`, its weights from `GPU=1 make models`; the script stops unless vLLM's `/v1/models` reports that model with that context (`max_model_len`).
 3. **Each dataset and run:** `eval answers --run <run>`; a run whose files exist goes on with `--resume`, so a finished run does nothing and a stopped one continues. Start the script again after an interruption. `--resume` refuses a run that ran with another setup, such as another commit; then delete its two files to start it anew.
-4. **At the end,** Ollama is restarted with `conf/config.yaml`'s context, and `.data/eval/answers-<split>-<host>-<time>.tar.gz` holds the report, the results and the logs (`.data/eval/answers-runs/<split>-<time>/`). Unpack it in the laptop's `.data/eval/`.
+4. **At the end,** the LLM server is restarted with `conf/config.yaml`'s model and context, and `.data/eval/answers-<split>-<host>-<time>.tar.gz` holds the report, the results and the logs (`.data/eval/answers-runs/<split>-<time>/`). Unpack it in the laptop's `.data/eval/`.
 
 - **Order and time:** the instruct model, then the larger one, then the thinking model, each on FinQA then TAT-DQA; all dev questions (873 FinQA, 1,134 TAT-DQA). Estimated before the first run: about 12 h for the instruct model, 15–20 h for the larger one and 20–25 h for the thinking model's one run. Stopped early, the report shows what is done.
 - **Only some:** `--model instruct --model larger`, `--run search` (for every model given).
@@ -371,7 +373,7 @@ uv run python scripts/eval_answers.py --smoke 2 --model instruct                
 uv run python scripts/eval_answers.py --smoke 1 --model thinking --run dataset-text  # Ollama with 20,480 tokens
 ```
 
-Without `--model`, it runs every model; the larger one doesn't fit in the laptop's memory. As the retrieval smoke run: the scorable questions with the smallest PDFs, a throwaway Postgres, everything in `.data/smoke/`, no GPU checks. Ollama is restarted without `compose.gpu.yaml`, so it runs on the CPU; `GPU=1 make up` puts it back on the GPU. With only the smoke copy's PDFs, `hidden-pdf` has few or no other PDFs of the company to search. The numbers mean nothing; the run shows that the steps work together.
+Without `--model`, it runs every model; the larger one doesn't fit in the laptop's memory. As the retrieval smoke run: the scorable questions with the smallest PDFs, a throwaway Postgres, everything in `.data/smoke/`, no GPU checks. Ollama is restarted without `compose.gpu.yaml`, so it runs on the CPU; `GPU=1 make up` puts it back on the GPU. vLLM runs only on the GPU, also in a smoke run, so a smoke run with `llm.server: vllm` needs a GPU machine such as the Spark. With only the smoke copy's PDFs, `hidden-pdf` has few or no other PDFs of the company to search. The numbers mean nothing; the run shows that the steps work together.
 
 ## Judge evaluation
 
@@ -438,7 +440,7 @@ After `scripts/eval_answers.py`, in `tmux`:
 uv run python scripts/eval_judge.py            # --dry-run prints the commands
 ```
 
-For each judge, Ollama is restarted with the judge and 16,384 tokens, as for the answers; then `eval judge-export` writes the judge's job to `.data/eval/financebench/answers_<split>/<answer model>/judge-<judge>/`, and `jobs run` runs it, with the revision from `ollama list`, the precision from `ollama show` and the GPU from `nvidia-smi`. An exported job isn't exported again and a finished one doesn't run again; a job stopped while running runs anew. At the end, Ollama goes back to `conf/config.yaml`'s model and context, `eval judge-report` writes the report (without labels yet), and `.data/eval/judge-<split>-<host>-<time>.tar.gz` holds the report, the jobs and the logs. `--judge gpt-oss` runs only one judge; on test, only the judge chosen on dev runs, `--split test --judge <chosen>`.
+The judges run on Ollama whatever `llm.server` says (`conf/eval/ollama.yaml`), so that both servers' answers are judged alike; a running `vllm` keeps running. For each judge, Ollama is restarted with the judge and 16,384 tokens, as for the answers; then `eval judge-export` writes the judge's job to `.data/eval/financebench/answers_<split>/<answer model>/judge-<judge>/`, and `jobs run` runs it, with the revision from `ollama list`, the precision from `ollama show` and the GPU from `nvidia-smi`. An exported job isn't exported again and a finished one doesn't run again; a job stopped while running runs anew. At the end, the LLM server `llm.server` names goes back to `conf/config.yaml`'s model and context, `eval judge-report` writes the report (without labels yet), and `.data/eval/judge-<split>-<host>-<time>.tar.gz` holds the report, the jobs and the logs. `--judge gpt-oss` runs only one judge; on test, only the judge chosen on dev runs, `--split test --judge <chosen>`.
 
 ### Smoke run on the laptop
 
@@ -509,7 +511,7 @@ uv run python scripts/eval_all_companies.py            # --dry-run prints the co
 
 1. **Checks, benchmark data and the SEC's company facts;** files already there aren't downloaded again.
 2. **FinanceBench's database:** `db upgrade` adds `company_metrics`, and `import` marks the annual reports (`doc_type`); the workers only have work if the import found new PDFs.
-3. **Ollama** with the instruct model and its context.
+3. **The LLM server** `llm.server` names, with the instruct model and its context.
 4. **`eval all-companies`** runs `query-metrics`, `check-each-company` and `agent`, and writes the report.
 5. **Packing:** `.data/eval/all-companies-<split>-<host>-<time>.tar.gz` holds the report, the results and the logs (`.data/eval/all-companies-runs/<split>-<time>/`). Unpack it in the laptop's `.data/eval/`.
 

@@ -26,7 +26,7 @@ import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from eval_answers import CPU_COMPOSE, GPU_COMPOSE, start_ollama
+from eval_answers import CPU_COMPOSE, GPU_COMPOSE, server_name, start_llm, start_ollama
 from eval_retrieval import SMOKE_ROOT, Steps, databases, timed
 
 from financial_rag.config import load_settings
@@ -37,6 +37,9 @@ JUDGES = {
     "gpt-oss": "gpt-oss:20b",
     "instruct": "qwen3:4b-instruct-2507-q4_K_M",
 }
+# The judges run on Ollama whatever llm.server says, so that the scores of
+# both servers' answers are comparable (decisions.md, 2026-12-17).
+OLLAMA = Path("conf/eval/ollama.yaml")
 # Ollama's context for the judges: a supported request holds up to about
 # 7,000 tokens of cited sources, and the reply up to 4,096 more.
 JUDGE_CONTEXT = 16_384
@@ -49,6 +52,7 @@ def main() -> None:
         sys.exit(f"No smoke answers: {extra[0]}, which eval_answers.py --smoke writes")
     files = [*databases("financebench")[0], *extra]
     settings = load_settings(files)
+    ollama = load_settings([*files, OLLAMA]).llm
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     # Logs of this invocation.
     folder = settings.eval_root / "judge-runs" / f"{args.split}-{stamp}"
@@ -65,7 +69,7 @@ def main() -> None:
         judge = JUDGES[name]
         job = answers / f"judge-{model_folder(judge)}"
         with timed(f"Ollama with {judge}, {JUDGE_CONTEXT:,} tokens"):
-            start_ollama(compose, settings.llm.url, judge, JUDGE_CONTEXT, args)
+            start_ollama(compose, ollama.url, judge, JUDGE_CONTEXT, args)
         with timed(f"Judge {judge}"):
             if args.dry_run or not (job / "job.json").is_file():
                 steps.run(
@@ -83,13 +87,13 @@ def main() -> None:
                     f"judge-run-{name}",
                     files,
                     *("jobs", "run", str(job)),
-                    *("--base-url", settings.llm.url.removesuffix("/v1")),
+                    *("--base-url", ollama.url.removesuffix("/v1")),
                     *("--model-revision", revision, "--precision", precision),
                     *("--gpu", gpu),
                 )
     llm = settings.llm
-    with timed(f"Ollama back to {llm.model}, {llm.context_tokens:,} tokens"):
-        start_ollama(compose, llm.url, llm.model, llm.context_tokens, args)
+    with timed(f"{server_name(llm)} back to {llm.model}"):
+        start_llm(compose, llm, args)
     with timed("Report"):
         steps.run("judge-report", files, "eval", "judge-report", "--split", args.split)
     with timed("Packing"):

@@ -195,6 +195,9 @@ class AnswerRunInfo(BaseModel):
 
 # What may differ when a run is resumed: when and where it ran.
 _NOT_SETUP = frozenset({"started", "finished", "host"})
+# The keys of the server's model entry that may differ: vLLM writes the time
+# of the request into created and a random id into permission.
+_NOT_MODEL = frozenset({"created", "permission"})
 
 # Number Match's tolerance, ε in the paper (arXiv 2506.12071, sections 3 and 5.3).
 TOLERANCE = Decimal("0.01")
@@ -716,7 +719,7 @@ def start_files(
         differences = [
             name
             for name in AnswerRunInfo.model_fields
-            if name not in _NOT_SETUP and getattr(old, name) != getattr(info, name)
+            if name not in _NOT_SETUP and _setup(old, name) != _setup(info, name)
         ]
         if differences:
             raise ValueError(
@@ -729,6 +732,14 @@ def start_files(
         results.write_text("", encoding="utf-8")
     write_info(folder, run, info)
     return done, info
+
+
+def _setup(info: AnswerRunInfo, name: str) -> Any:
+    """The field as a resume compares it."""
+    value = getattr(info, name)
+    if name == "model":
+        return {k: v for k, v in value.items() if k not in _NOT_MODEL}
+    return value
 
 
 def append_result(folder: Path, run: str, result: AnswerResult) -> None:

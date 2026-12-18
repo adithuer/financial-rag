@@ -5,9 +5,12 @@
 # context_tokens: OLLAMA_CONTEXT_LENGTH=20480.
 
 llm:
-  # Thinks before every answer, also with the JSON schema; the reasoning comes
-  # back apart from the answer.
-  model: qwen3:4b-thinking-2507-q4_K_M
+  ollama:
+    # Thinks before every answer, also with the JSON schema; the reasoning comes
+    # back apart from the answer.
+    model: qwen3:4b-thinking-2507-q4_K_M
+  # Only on Ollama: llm.server: vllm stops with an error.
+  vllm: null
   # Qwen's recommended setting for thinking, also Ollama's default.
   temperature: 0.6
   # Both raised by 12,288 tokens, so the sources keep the instruct model's
