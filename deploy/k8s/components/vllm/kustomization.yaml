@@ -1,6 +1,6 @@
-# vLLM instead of Ollama, for the gpu overlay (overlays/gpu-vllm): adds vllm,
-# deletes ollama's Deployment, Service and NetworkPolicy, and lets api reach
-# vllm instead of ollama.
+# vLLM instead of Ollama, for the gpu overlay (overlays/gpu-vllm): adds
+# vllm-server, deletes ollama's Deployment, Service and NetworkPolicy, and
+# lets api reach vllm-server instead of ollama.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
@@ -41,6 +41,6 @@ patches:
           to:
             - podSelector:
                 matchLabels:
-                  app: vllm
+                  app: vllm-server
           ports:
             - {protocol: TCP, port: 8000}

@@ -5,10 +5,10 @@
 
 services:
   ollama:
-    # Off: vllm serves the LLM.
+    # Off: vllm-server serves the LLM.
     profiles: [ollama]
 
-  vllm:
+  vllm-server:
     image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     command:
       - ${VLLM_MODEL:?set by the Makefile from llm.vllm.model}
@@ -64,7 +64,7 @@ services:
     depends_on: !override
       postgres:
         condition: service_healthy
-      vllm:
+      vllm-server:
         condition: service_healthy
       embeddings:
         condition: service_healthy

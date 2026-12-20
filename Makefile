@@ -144,7 +144,7 @@ k8s-gpu-up:
 	kubectl wait node --all --for=jsonpath='{.status.allocatable.nvidia\.com/gpu}'=4 --timeout=5m
 	# kubectl apply keeps objects that left the manifests: the other LLM server's.
 	kubectl delete deployment,service,networkpolicy -n financial-rag \
-		$(if $(VLLM),ollama,vllm) --ignore-not-found
+		$(if $(VLLM),ollama,vllm-server) --ignore-not-found
 	$(K8S_APPLY)
 
 # Deletes the cluster's own volumes too; .data/ and Compose's volumes stay.

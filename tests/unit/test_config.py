@@ -324,7 +324,7 @@ def test_repository_model_config_files(
         (
             "vllm",
             "http://localhost:8083/v1",
-            "http://vllm:8000/v1",
+            "http://vllm-server:8000/v1",
             "Qwen/Qwen3-4B-Instruct-2507",
             "cdbee75f17c01a7cc42f958dc650907174af0554",
         ),

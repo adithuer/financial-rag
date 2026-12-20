@@ -297,7 +297,7 @@ def start_vllm(llm: LlmSettings, args: argparse.Namespace) -> None:
         "VLLM_CONTEXT": str(llm.context_tokens),
     }
     remove = [*VLLM_COMPOSE, "rm", "--stop", "--force", "ollama"]
-    up = [*VLLM_COMPOSE, "up", "-d", "--wait", "vllm"]
+    up = [*VLLM_COMPOSE, "up", "-d", "--wait", "vllm-server"]
     shown = " ".join(f"{name}={value}" for name, value in variables.items())
     print(f"  {' '.join(remove)}")
     print(f"  {shown} {' '.join(up)}")

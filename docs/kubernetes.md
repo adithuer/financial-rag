@@ -10,7 +10,7 @@ All objects are in the namespace `financial-rag`. Each component's Service has t
 | --- | --- | --- | --- |
 | `postgres` | StatefulSet | 5432 | its own volume, 10 Gi |
 | `ollama` | Deployment | 11434 | the models, from the node |
-| `vllm`, instead of `ollama` in `gpu-vllm` | Deployment | 8000 | the model, from the node |
+| `vllm-server`, instead of `ollama` in `gpu-vllm` | Deployment | 8000 | the model, from the node |
 | `embeddings`, `reranker` | Deployment | 80 | the models, from the node |
 | `api` | Deployment | 8080 | none |
 | `worker` | Deployment | – | archive and Docling's models from the node (read-only); `parsed`, 5 Gi |
@@ -23,7 +23,7 @@ All objects are in the namespace `financial-rag`. Each component's Service has t
 - **Health:** `api` is ready when `/health` reaches Postgres and the LLM server. Its liveness probe only checks that port 8080 answers, so a database outage stops traffic to it without restarting it. The worker has no probes, since it has no port. Before its first job it stops by itself if the embeddings service or Docling's models are missing.
 - **Network:** a NetworkPolicy denies everything in the namespace; others allow DNS and these connections:
   - `open-webui` → `api`
-  - `api` → `postgres`, `ollama` or `vllm`, `embeddings`, `reranker`
+  - `api` → `postgres`, `ollama` or `vllm-server`, `embeddings`, `reranker`
   - `worker` → `postgres`, `embeddings`
   - `migrate` and `import` → `postgres`
   - Incoming connections from outside the namespace only to `open-webui`.
@@ -115,7 +115,7 @@ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/cpu
 
 - **The node:** its image comes from `make image-k3s-gpu` (`deploy/docker/k3s-gpu.Dockerfile`): k3s on Ubuntu with the NVIDIA Container Toolkit, which `rancher/k3s` lacks. k3s finds the toolkit and offers it as the RuntimeClass `nvidia`. The cluster gets the GPU with `--gpus all`.
 - **The device plugin:** built into the node image (`deploy/docker/nvidia-device-plugin.yaml`), it offers the GPU to pods as `nvidia.com/gpu`, with time-slicing: four pods share it. The cluster downloads its image from nvcr.io when it starts.
-- **The overlay:** `gpu` with `llm.server: ollama`, `gpu-vllm` with `vllm`. Both use the app image `financial-rag:<version>-gpu` (`make image-gpu`) and TEI's CUDA image, and give `ollama` or `vllm`, `embeddings`, `reranker` and `worker` one GPU each with `runtimeClassName: nvidia`.
+- **The overlay:** `gpu` with `llm.server: ollama`, `gpu-vllm` with `vllm`. Both use the app image `financial-rag:<version>-gpu` (`make image-gpu`) and TEI's CUDA image, and give `ollama` or `vllm-server`, `embeddings`, `reranker` and `worker` one GPU each with `runtimeClassName: nvidia`.
 - **TEI's image:** `TEI_GPU` from `.env` sets its tag, as for `compose.gpu.yaml`: `86` (the default) for Ampere GPUs on x86-64, `121` for the GB10 of a DGX Spark on ARM64.
 - **Checks:** it stops if a cluster `financial-rag` already exists from `make k8s-up` (delete it with `make k8s-down`), and waits until the node offers four GPUs.
 

@@ -92,7 +92,7 @@ Docker Compose runs the services our code talks to, defined in `compose.yaml`. O
 | `embeddings` | 8081 | Text Embeddings Inference with `BAAI/bge-m3`: `POST /embed` |
 | `reranker` | 8082 | Text Embeddings Inference with `BAAI/bge-reranker-v2-m3`: `POST /rerank` |
 | `ollama` | 11434 | Ollama, the LLM server, with an OpenAI-compatible API at `/v1` |
-| `vllm` | 8083 | vLLM instead of Ollama, with `llm.server: vllm`; also at `/v1`. Needs `GPU=1`. |
+| `vllm-server` | 8083 | vLLM instead of Ollama, with `llm.server: vllm`; also at `/v1`. Needs `GPU=1`. |
 | `open-webui` | 3000 | Open WebUI, the chat interface. It only talks to our API (step 21), never to Ollama directly. |
 
 Open WebUI stores user accounts and chat histories in its volume, so back it up like the database. The first account registered at `http://localhost:3000` becomes the admin.
@@ -109,7 +109,7 @@ There is no automatic fallback: with `GPU=1` on a machine without a usable NVIDI
 
 ### vLLM instead of Ollama
 
-`llm.server` in `config.yaml` chooses the LLM server: `ollama`, the default, or `vllm`. With `vllm`, the Makefile merges `compose.vllm.yaml` too, and `GPU=1 make up` removes the Ollama container and starts `vllm` with the model, revision and context from `config.yaml`. Without `GPU=1`, `make up` stops with an error. Setting `ollama` again and running `make up` removes the `vllm` container. Both servers' models stay in their volumes. A plain `docker compose` command always means Ollama; the app profile with vLLM starts with `COMPOSE_PROFILES=app GPU=1 make up`. `GPU=1 make models` downloads vLLM's model: vLLM starts online once and downloads the pinned revision itself; after a new revision, run it again.
+`llm.server` in `config.yaml` chooses the LLM server: `ollama`, the default, or `vllm`. With `vllm`, the Makefile merges `compose.vllm.yaml` too, and `GPU=1 make up` removes the Ollama container and starts `vllm-server` with the model, revision and context from `config.yaml`. Without `GPU=1`, `make up` stops with an error. Setting `ollama` again and running `make up` removes the `vllm-server` container. Both servers' models stay in their volumes. A plain `docker compose` command always means Ollama; the app profile with vLLM starts with `COMPOSE_PROFILES=app GPU=1 make up`. `GPU=1 make models` downloads vLLM's model: vLLM starts online once and downloads the pinned revision itself; after a new revision, run it again.
 
 vLLM needs an NVIDIA GPU with room for Qwen3-4B's 8 GB of weights in bf16 and a cache of 10 GiB, so the development laptop's RTX A500 with 4 GB stays on Ollama. The two servers run the same model in different precisions, so their answers differ.
 

@@ -357,7 +357,7 @@ uv run python scripts/eval_answers.py            # --dry-run prints the commands
 ```
 
 1. **Checks, benchmark data and the FinQA and TAT-DQA databases,** as `scripts/eval_retrieval.py` does; done steps do nothing.
-2. **Each model:** Ollama is restarted with the model's context, the model pulled if missing and loaded; the script stops unless Ollama reports that context and holds the whole model on the GPU. With vLLM, the Ollama container is removed and `vllm` started with the model, its revision and the context from `conf/config.yaml`, its weights from `GPU=1 make models`; the script stops unless vLLM's `/v1/models` reports that model with that context (`max_model_len`).
+2. **Each model:** Ollama is restarted with the model's context, the model pulled if missing and loaded; the script stops unless Ollama reports that context and holds the whole model on the GPU. With vLLM, the Ollama container is removed and `vllm-server` started with the model, its revision and the context from `conf/config.yaml`, its weights from `GPU=1 make models`; the script stops unless vLLM's `/v1/models` reports that model with that context (`max_model_len`).
 3. **Each dataset and run:** `eval answers --run <run>`; a run whose files exist goes on with `--resume`, so a finished run does nothing and a stopped one continues. Start the script again after an interruption. `--resume` refuses a run that ran with another setup, such as another commit; then delete its two files to start it anew.
 4. **At the end,** the LLM server is restarted with `conf/config.yaml`'s model and context, and `.data/eval/answers-<split>-<host>-<time>.tar.gz` holds the report, the results and the logs (`.data/eval/answers-runs/<split>-<time>/`). Unpack it in the laptop's `.data/eval/`.
 

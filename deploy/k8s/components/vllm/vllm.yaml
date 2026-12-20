@@ -4,20 +4,22 @@
 # context as in conf/config.yaml (tests/unit/test_manifests.py compares them).
 # The tag without Compose's digest: Docker keeps an image pulled by digest
 # without its tag, and k3d image import finds images by tag.
+# Named vllm-server, not vllm: for a Service vllm, Kubernetes would set
+# VLLM_PORT in the namespace's pods, which vLLM reads as its own port.
 apiVersion: v1
 kind: Service
 metadata:
-  name: vllm
+  name: vllm-server
 spec:
   selector:
-    app: vllm
+    app: vllm-server
   ports:
     - port: 8000
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: vllm
+  name: vllm-server
 spec:
   replicas: 1
   # Never two copies at once, each with the model in memory.
@@ -25,11 +27,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: vllm
+      app: vllm-server
   template:
     metadata:
       labels:
-        app: vllm
+        app: vllm-server
     spec:
       runtimeClassName: nvidia
       containers:
@@ -102,11 +104,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: vllm
+  name: vllm-server
 spec:
   podSelector:
     matchLabels:
-      app: vllm
+      app: vllm-server
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
