@@ -12,9 +12,14 @@ NO_GPU_FOR_VLLM := llm.server is vllm, which needs an NVIDIA GPU: GPU=1 make $(M
 NO_VLLM_IN_K3D := make k8s-up creates a cluster without a GPU; llm.server: vllm needs make k8s-gpu-up
 NO_GPU_IN_CLUSTER = The cluster $(K3D_CLUSTER) has no GPU access: delete it with make k8s-down first
 
+# The app profile's containers run as the host's user. With the profile, Open
+# WebUI reaches the api service directly.
+comma := ,
+APP_PROFILE = $(filter app,$(subst $(comma), ,$(COMPOSE_PROFILES)))
+
 # GPU=1 adds compose.gpu.yaml, for example: GPU=1 make up. llm.server: vllm
 # adds compose.vllm.yaml, with its values from the settings.
-COMPOSE = $(if $(VLLM),VLLM_MODEL=$(word 2,$(LLM_SETTINGS)) VLLM_REVISION=$(word 3,$(LLM_SETTINGS)) VLLM_CONTEXT=$(word 4,$(LLM_SETTINGS)) )docker compose$(if $(GPU)$(VLLM), -f compose.yaml)$(if $(GPU), -f compose.gpu.yaml)$(if $(VLLM), -f compose.vllm.yaml)
+COMPOSE = HOST_USER=$(shell id -u):$(shell id -g) $(if $(APP_PROFILE),OPEN_WEBUI_API=http://api:8080/v1 )$(if $(VLLM),VLLM_MODEL=$(word 2,$(LLM_SETTINGS)) VLLM_REVISION=$(word 3,$(LLM_SETTINGS)) VLLM_CONTEXT=$(word 4,$(LLM_SETTINGS)) )docker compose$(if $(GPU)$(VLLM), -f compose.yaml)$(if $(GPU), -f compose.gpu.yaml)$(if $(VLLM), -f compose.vllm.yaml)
 
 install:
 	uv sync --locked
@@ -48,7 +53,9 @@ fixtures:
 # --remove-orphans.
 REMOVE_OLLAMA = $(if $(VLLM),$(if $(GPU),$(COMPOSE) rm -sf ollama,$(error $(NO_GPU_FOR_VLLM))))
 
+# The app profile's mounts; Docker would create missing ones as root.
 up:
+	mkdir -p .data/archive .data/parsed
 	$(REMOVE_OLLAMA)
 	$(COMPOSE) up -d --wait --remove-orphans
 

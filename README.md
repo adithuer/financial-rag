@@ -97,6 +97,8 @@ Docker Compose runs the services our code talks to, defined in `compose.yaml`. O
 
 Open WebUI stores user accounts and chat histories in its volume, so back it up like the database. The first account registered at `http://localhost:3000` becomes the admin.
 
+`COMPOSE_PROFILES=app make up` also runs our code from the app image: `migrate` applies the migrations and exits, then `api` and `worker` start. They run as your user, so the files the worker writes to `.data/parsed` belong to you, and Open WebUI talks to the `api` service. Without the profile, Open WebUI expects the API on the host (`uv run financial-rag api`); that works with Docker Desktop, but not with Docker Engine on Linux, which doesn't forward `host.docker.internal` to `127.0.0.1`.
+
 The first `make up` downloads the model weights into the volumes, which takes several minutes.
 
 Offline mode covers Open WebUI and vLLM. TEI has no offline switch: it downloads only files missing from its volume, so after `make models` it starts without internet access. Compose doesn't block outbound traffic; in Kubernetes, no pod can reach the internet (see below).

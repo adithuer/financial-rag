@@ -64,6 +64,8 @@ services:
     depends_on: !override
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       vllm-server:
         condition: service_healthy
       embeddings:
