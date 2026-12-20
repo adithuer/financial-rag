@@ -1,0 +1,77 @@
+# vLLM instead of Ollama, merged over compose.yaml and compose.gpu.yaml when
+# llm.server in conf/config.yaml is vllm. The Makefile adds this file and sets
+# VLLM_MODEL, VLLM_REVISION and VLLM_CONTEXT from the settings. vLLM's own
+# image, built for x86-64 and ARM64 (decisions.md, 2026-12-17).
+
+services:
+  ollama:
+    # Off: vllm-server serves the LLM.
+    profiles: [ollama]
+
+  vllm-server:
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    command:
+      - ${VLLM_MODEL:?set by the Makefile from llm.vllm.model}
+      - --revision
+      - ${VLLM_REVISION:?set by the Makefile from llm.vllm.revision}
+      - --served-model-name
+      - ${VLLM_MODEL}
+      # llm.context_tokens, as OLLAMA_CONTEXT_LENGTH for Ollama.
+      - --max-model-len
+      - ${VLLM_CONTEXT:?set by the Makefile from llm.context_tokens}
+      # A fixed cache of 10 GiB: 72,768 tokens, 8.9 requests of 8,192 tokens.
+      # vLLM then skips measuring the free memory while it starts, which
+      # fails when other programs on a machine with shared memory, such as
+      # the DGX Spark, release memory meanwhile. With a fixed cache, 0.2 only
+      # makes it refuse to start with less than that share of the memory free.
+      - --kv-cache-memory-bytes
+      - "10737418240"
+      - --gpu-memory-utilization
+      - "0.2"
+      # Qwen3's tool calls.
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
+    environment:
+      # The weights come only from the volume; `make models` sets OFFLINE=false.
+      HF_HUB_OFFLINE: ${OFFLINE:-true}
+      # vLLM sends usage statistics by default.
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    # Shared memory between vLLM's processes, as in vLLM's Docker guide.
+    ipc: host
+    volumes:
+      # The Hugging Face weights and vLLM's compiled model, both under ~/.cache.
+      - vllm-models:/root/.cache
+    ports:
+      - "127.0.0.1:8083:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15m
+      start_interval: 5s
+
+  api:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      vllm-server:
+        condition: service_healthy
+      embeddings:
+        condition: service_healthy
+      reranker:
+        condition: service_healthy
+
+volumes:
+  vllm-models:

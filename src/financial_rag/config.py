@@ -4,9 +4,9 @@ import os
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, SecretStr
+from pydantic import AfterValidator, BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import (
     BaseSettings,
     InitSettingsSource,
@@ -42,12 +42,43 @@ class DatabaseSettings(BaseModel):
 
 
 class LlmSettings(BaseModel):
+    """The chosen server's url, model and revision, and the settings both
+    servers share. Result files store it in this form."""
+
+    # Result files from before this setting have no server: they ran on Ollama.
+    server: Literal["ollama", "vllm"] = "ollama"
     url: str
     model: str
+    # The model's commit on Hugging Face; None for Ollama, which has none.
+    revision: str | None = None
     temperature: float
     context_tokens: int
     answer_tokens: int
     timeout_seconds: float
+
+    @model_validator(mode="before")
+    @classmethod
+    def _chosen_server(cls, data: Any) -> Any:
+        """The config files' blocks ollama and vllm replaced by the values of
+        the one that server names."""
+        if not isinstance(data, dict) or not {"ollama", "vllm"} & data.keys():
+            return data
+        if ignored := {"url", "model", "revision"} & data.keys():
+            raise ValueError(
+                f"llm.{min(ignored)} belongs in the block llm.ollama or llm.vllm"
+            )
+        if "server" not in data:
+            raise ValueError("llm.server is missing: ollama or vllm")
+        server = data["server"]
+        shared = {k: v for k, v in data.items() if k not in ("ollama", "vllm")}
+        if server not in ("ollama", "vllm"):
+            # The field's own check names the allowed values.
+            return shared
+        if not data.get(server):
+            raise ValueError(
+                f"llm.server is {server}, but these config files set no model for it"
+            )
+        return shared | data[server]
 
 
 class ParsingSettings(BaseModel):

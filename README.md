@@ -84,7 +84,7 @@ Docker Compose runs the services our code talks to, defined in `compose.yaml`. O
 - `make up` – start the services and wait until each one is healthy
 - `make down` – stop them; data stays in the named volumes
 - `make db-shell` – open `psql` in the Postgres container
-- `make models` – download Docling's layout and table models and RapidOCR's models into `docling_models` (about 700 MB), the LLM (`llm.model` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. Parsing loads these models only from that folder; it runs OCR only with `parsing.ocr: true`. `financial-rag worker` loads them before it takes its first job, and stops if they are missing. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
+- `make models` – download Docling's layout and table models and RapidOCR's models into `docling_models` (about 700 MB), the chosen LLM server's model (`llm.ollama` or `llm.vllm` in `config.yaml`) and the Hugging Face models into the volumes, then restart everything offline. Parsing loads these models only from that folder; it runs OCR only with `parsing.ocr: true`. `financial-rag worker` loads them before it takes its first job, and stops if they are missing. This is the only command that needs internet access; run it once, and again after changing a model. On a GPU machine, run `GPU=1 make models`: the TEI GPU image needs other weight files than the CPU image.
 
 | Service | Port | What it does |
 | --- | --- | --- |
@@ -92,19 +92,28 @@ Docker Compose runs the services our code talks to, defined in `compose.yaml`. O
 | `embeddings` | 8081 | Text Embeddings Inference with `BAAI/bge-m3`: `POST /embed` |
 | `reranker` | 8082 | Text Embeddings Inference with `BAAI/bge-reranker-v2-m3`: `POST /rerank` |
 | `ollama` | 11434 | Ollama, the LLM server, with an OpenAI-compatible API at `/v1` |
+| `vllm-server` | 8083 | vLLM instead of Ollama, with `llm.server: vllm`; also at `/v1`. Needs `GPU=1`. |
 | `open-webui` | 3000 | Open WebUI, the chat interface. It only talks to our API (step 21), never to Ollama directly. |
 
 Open WebUI stores user accounts and chat histories in its volume, so back it up like the database. The first account registered at `http://localhost:3000` becomes the admin.
 
+`COMPOSE_PROFILES=app make up` also runs our code from the app image: `migrate` applies the migrations and exits, then `api` and `worker` start. They run as your user, so the files the worker writes to `.data/parsed` belong to you, and Open WebUI talks to the `api` service. Without the profile, Open WebUI expects the API on the host (`uv run financial-rag api`); that works with Docker Desktop, but not with Docker Engine on Linux, which doesn't forward `host.docker.internal` to `127.0.0.1`.
+
 The first `make up` downloads the model weights into the volumes, which takes several minutes.
 
-Offline mode covers Open WebUI only. TEI has no offline switch: it downloads only files missing from its volume, so after `make models` it starts without internet access. Compose doesn't block outbound traffic; in Kubernetes, no pod can reach the internet (see below).
+Offline mode covers Open WebUI and vLLM. TEI has no offline switch: it downloads only files missing from its volume, so after `make models` it starts without internet access. Compose doesn't block outbound traffic; in Kubernetes, no pod can reach the internet (see below).
 
 ### GPU
 
 By default every service runs on CPU. On a machine with an NVIDIA GPU and the NVIDIA container toolkit, set `GPU=1` on any of the commands above, for example `GPU=1 make up`. This merges `compose.gpu.yaml` over `compose.yaml`: Ollama and both TEI services reserve the GPU, and TEI switches to its CUDA image. That image tag depends on the GPU architecture (`86-*` for Ampere cards such as the RTX A500), so check it in `compose.gpu.yaml` on a new machine.
 
 There is no automatic fallback: with `GPU=1` on a machine without a usable NVIDIA GPU, Docker refuses to start these services. Leave `GPU` unset there.
+
+### vLLM instead of Ollama
+
+`llm.server` in `config.yaml` chooses the LLM server: `ollama`, the default, or `vllm`. With `vllm`, the Makefile merges `compose.vllm.yaml` too, and `GPU=1 make up` removes the Ollama container and starts `vllm-server` with the model, revision and context from `config.yaml`. Without `GPU=1`, `make up` stops with an error. Setting `ollama` again and running `make up` removes the `vllm-server` container. Both servers' models stay in their volumes. A plain `docker compose` command always means Ollama; the app profile with vLLM starts with `COMPOSE_PROFILES=app GPU=1 make up`. `GPU=1 make models` downloads vLLM's model: vLLM starts online once and downloads the pinned revision itself; after a new revision, run it again.
+
+vLLM needs an NVIDIA GPU with room for Qwen3-4B's 8 GB of weights in bf16 and a cache of 10 GiB, so the development laptop's RTX A500 with 4 GB stays on Ollama. The two servers run the same model in different precisions, so their answers differ.
 
 `POSTGRES_USER` and `POSTGRES_DB` only take effect when the volume is created. To change them later, remove the volume with `docker compose down -v`, which deletes all data.
 
@@ -126,4 +135,5 @@ Accounts and settings live in the volume `pgadmin-data`, which `down` keeps. pgA
 The whole system also runs in Kubernetes, from the manifests in `deploy/k8s/`, with no pod able to reach the internet. [docs/kubernetes.md](docs/kubernetes.md) describes the setup, the import, Open WebUI and the GPU machine.
 
 - `make k8s-up` – build the images, create a local k3d cluster with them and the models from `make models`, apply the `cpu` overlay, and wait until everything is ready
+- `make k8s-gpu-up` – the same on a machine with an NVIDIA GPU: a k3d cluster with GPU access and the `gpu` or, with `llm.server: vllm`, the `gpu-vllm` overlay
 - `make k8s-down` – delete the cluster with its database and Open WebUI accounts; `.data/` and Compose's volumes stay

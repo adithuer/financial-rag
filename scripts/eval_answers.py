@@ -2,8 +2,8 @@
 
 Checks the GPU and TEI, downloads the benchmarks, imports and indexes FinQA's,
 TAT-DQA's and FinanceBench's evaluation databases, then for each model
-restarts Ollama with the model's context and runs `financial-rag eval answers`
-for each dataset and run; packs the results to bring back. FinanceBench is
+restarts the LLM server, llm.server's, with the model's context and runs
+`financial-rag eval answers` for each dataset and run; packs the results to bring back. FinanceBench is
 answered by the instruct model only; scripts/eval_judge.py judges its text
 answers. The instruct model also answers every dataset with fixed RAG and the
 agent (step 22). docs/evaluation.md says how to prepare
@@ -43,8 +43,9 @@ from eval_retrieval import (
     smoke_copy,
     timed,
 )
+from pydantic import ValidationError
 
-from financial_rag.config import load_settings
+from financial_rag.config import LlmSettings, load_settings
 from financial_rag.evaluation.answers import (
     AGENT_RUNS,
     ANSWER_DATASETS,
@@ -78,11 +79,15 @@ FINANCEBENCH_MODELS = ("instruct",)
 # Ollama on the GPU; a smoke run keeps it on the CPU.
 GPU_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.gpu.yaml"]
 CPU_COMPOSE = ["docker", "compose"]
+# vLLM runs only on the GPU, also in a smoke run.
+VLLM_COMPOSE = [*GPU_COMPOSE, "-f", "compose.vllm.yaml"]
+SERVER_NAMES = {"ollama": "Ollama", "vllm": "vLLM"}
 
 
 def main() -> None:
     args = parse_args()
     base = load_settings([CONFIG])
+    args.model = server_models(args.model)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     eval_root = SMOKE_ROOT / "eval" if args.smoke else base.eval_root
     # Logs and document counts of this invocation.
@@ -151,8 +156,8 @@ def main() -> None:
         for model in args.model:
             extra = [MODELS[model]] if MODELS[model] else []
             llm = load_settings([CONFIG, *extra]).llm
-            with timed(f"Ollama with {llm.model}, {llm.context_tokens:,} tokens"):
-                start_ollama(compose, llm.url, llm.model, llm.context_tokens, args)
+            with timed(f"{server_name(llm)} with {llm.model}"):
+                start_llm(compose, llm, args)
             for dataset in DATASETS:
                 files = [*databases(dataset, smoke.configs.get(dataset))[0], *extra]
                 for run in dataset_runs(model, dataset, args):
@@ -162,10 +167,8 @@ def main() -> None:
                             files,
                             *answers_command(files, dataset, run, smoke, args),
                         )
-        with timed(f"Ollama back to {base.llm.context_tokens:,} tokens"):
-            start_ollama(
-                compose, base.llm.url, base.llm.model, base.llm.context_tokens, args
-            )
+        with timed(f"{server_name(base.llm)} back to {base.llm.model}"):
+            start_llm(compose, base.llm, args)
     with timed("Packing"):
         if args.dry_run:
             print(f"  the report, the result folders and {folder}")
@@ -201,10 +204,26 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--dry-run", action="store_true", help="Print the commands; run nothing."
     )
-    args = parser.parse_args()
-    # In MODELS' order, whatever the order given.
-    args.model = [name for name in MODELS if not args.model or name in args.model]
-    return args
+    return parser.parse_args()
+
+
+def server_models(asked: list[str] | None) -> list[str]:
+    """The models to run, in MODELS' order whatever the order given: those
+    asked, or all that the chosen LLM server runs; stop the script if one asked
+    has no model for that server."""
+    chosen = []
+    for name, path in MODELS.items():
+        if asked and name not in asked:
+            continue
+        extra = [path] if path else []
+        try:
+            load_settings([CONFIG, *extra])
+        except ValidationError as error:
+            if asked:
+                sys.exit(f"The {name} model, {path or CONFIG}: {error}")
+            continue
+        chosen.append(name)
+    return chosen
 
 
 def smoke_question(question: Question) -> bool:
@@ -251,6 +270,50 @@ def answers_command(
         if results.is_file():
             command.append("--resume")
     return command
+
+
+def server_name(llm: LlmSettings) -> str:
+    """The LLM server's name as people write it."""
+    return SERVER_NAMES[llm.server]
+
+
+def start_llm(compose: list[str], llm: LlmSettings, args: argparse.Namespace) -> None:
+    """llm's server started with its model and context: Ollama with compose,
+    vLLM always on the GPU."""
+    if llm.server == "vllm":
+        start_vllm(llm, args)
+    else:
+        start_ollama(compose, llm.url, llm.model, llm.context_tokens, args)
+
+
+def start_vllm(llm: LlmSettings, args: argparse.Namespace) -> None:
+    """vLLM started with the model, its revision and the context, after
+    Ollama's container is removed so that its memory is free; stop the script
+    unless /v1/models reports that model with that context. The weights come
+    from the volume `make models` filled."""
+    variables = {
+        "VLLM_MODEL": llm.model,
+        "VLLM_REVISION": llm.revision or "",
+        "VLLM_CONTEXT": str(llm.context_tokens),
+    }
+    remove = [*VLLM_COMPOSE, "rm", "--stop", "--force", "ollama"]
+    up = [*VLLM_COMPOSE, "up", "-d", "--wait", "vllm-server"]
+    shown = " ".join(f"{name}={value}" for name, value in variables.items())
+    print(f"  {' '.join(remove)}")
+    print(f"  {shown} {' '.join(up)}")
+    if args.dry_run:
+        return
+    env = os.environ | variables
+    subprocess.run(remove, env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(up, env=env, check=True, stdout=subprocess.DEVNULL)
+    served = httpx.get(f"{llm.url.rstrip('/')}/models", timeout=30).json()["data"]
+    entries = [entry for entry in served if entry["id"] == llm.model]
+    if not entries:
+        sys.exit(f"vLLM doesn't serve {llm.model}")
+    context = entries[0]["max_model_len"]
+    print(f"  context {context:,}")
+    if context != llm.context_tokens:
+        sys.exit(f"vLLM runs {llm.model} with {context} tokens")
 
 
 def start_ollama(

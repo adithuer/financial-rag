@@ -1,5 +1,5 @@
-# The app's image (deploy/docker/Dockerfile) for the api and worker services,
-# which start only with the app profile: docker compose --profile app up
+# The app's image (deploy/docker/Dockerfile) for the migrate, api and worker
+# services, which start only with the app profile: docker compose --profile app up
 x-app: &app
   profiles: [app]
   build:
@@ -10,10 +10,15 @@ x-app: &app
   image: financial-rag:dev-cpu
   # Build on every `up`, like postgres; Docker's cache makes it a no-op otherwise.
   pull_policy: build
+  # The Makefile sets the host's user and group, so that the files written to
+  # the mounted .data/parsed belong to that user; otherwise the image's user.
+  user: ${HOST_USER:-app}
   # POSTGRES_* and API_KEY.
   env_file: .env
   environment:
     CONFIG_FILE: conf/config.yaml:conf/docker.yaml
+    # Python's getpass.getuser() needs a name for a user the image doesn't know.
+    USER: app
 
 services:
   postgres:
@@ -97,7 +102,10 @@ services:
     image: ghcr.io/open-webui/open-webui:v0.12.5
     environment:
       # Only our API (step 24) serves models; the raw Ollama model stays hidden.
-      OPENAI_API_BASE_URL: http://host.docker.internal:8080/v1
+      # The API on the host; with the app profile, the Makefile sets the api
+      # service instead, which Docker Engine on Linux needs: it doesn't forward
+      # host.docker.internal to ports published on 127.0.0.1.
+      OPENAI_API_BASE_URL: ${OPEN_WEBUI_API:-http://host.docker.internal:8080/v1}
       OPENAI_API_KEY: ${API_KEY:?set API_KEY in .env}
       ENABLE_OLLAMA_API: "false"
       # Users can't add their own model connections (already the default).
@@ -134,17 +142,26 @@ services:
       start_period: 10m
       start_interval: 5s
 
+  # Applies the migrations once, before api and worker start.
+  migrate:
+    <<: *app
+    command: ["financial-rag", "db", "upgrade"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     <<: *app
     command: ["financial-rag", "api"]
     volumes:
       - ./.data/archive:/data/archive:ro
-    # Open WebUI reaches it here too, as host.docker.internal:8080.
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       ollama:
         condition: service_healthy
       embeddings:
@@ -170,6 +187,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       embeddings:
         condition: service_healthy
 
