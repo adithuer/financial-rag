@@ -1,7 +1,9 @@
 # vLLM, the LLM server instead of Ollama, with the weights `make models`
 # downloaded into Compose's volume, mounted into the node at /models/vllm. The
-# image and the start flags as in compose.vllm.yaml; model, revision and
+# image's tag and the start flags as in compose.vllm.yaml; model, revision and
 # context as in conf/config.yaml (tests/unit/test_manifests.py compares them).
+# The tag without Compose's digest: Docker keeps an image pulled by digest
+# without its tag, and k3d image import finds images by tag.
 apiVersion: v1
 kind: Service
 metadata:
@@ -32,7 +34,7 @@ spec:
       runtimeClassName: nvidia
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+          image: vllm/vllm-openai:v0.35.0
           args:
             - Qwen/Qwen3-4B-Instruct-2507
             - --revision

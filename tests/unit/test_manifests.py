@@ -43,8 +43,9 @@ def test_vllm_runs_the_configured_model_and_context(
     assert flag("--max-model-len") == str(llm.context_tokens)
 
 
-def test_vllm_runs_the_image_compose_runs() -> None:
+def test_vllm_runs_the_image_tag_compose_runs() -> None:
     # The file's image line: PyYAML can't read Compose's !override tag.
     compose = (ROOT / "compose.vllm.yaml").read_text(encoding="utf-8")
     [image] = re.findall(r"^    image: (\S+)$", compose, re.MULTILINE)
-    assert vllm_container()["image"] == image
+    tag, _ = image.split("@sha256:")
+    assert vllm_container()["image"] == tag
