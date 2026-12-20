@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_rag.config import RetrievalSettings, Settings
 from financial_rag.db.models import Company, CompanyMetric, Document
 from financial_rag.db.session import create_engine, create_sessionmaker
-from financial_rag.query.agent import AgentAnswer, ToolCall, ask_agent
+from financial_rag.query.agent import AgentAnswer, ask_agent
 from financial_rag.query.llm import chat_model
+from financial_rag.query.tools.metrics import MetricsArguments
 
 # Not integration: CI runs those and has no model.
 pytestmark = pytest.mark.llm
@@ -140,13 +141,10 @@ def test_a_question_about_all_companies_calls_query_metrics(reports: Reports) ->
     result = ask(reports, "Which companies had negative equity in 2022?")
 
     assert result.answer.kind == "all_companies", result
-    assert result.tool_calls[-1] == ToolCall(
-        "query_metrics",
-        {
-            "metric": "equity_total",
-            "fiscal_year": 2022,
-            "comparison": "<",
-            "limit_millions": 0,
-        },
+    call = result.tool_calls[-1]
+    assert call.name == "query_metrics", result.tool_calls
+    # Parsed, so a currency left out and its default USD are the same.
+    assert MetricsArguments.model_validate(call.args) == MetricsArguments(
+        metric="equity_total", fiscal_year=2022, comparison="<", limit_millions=0
     ), result.tool_calls
     assert "1 of 2 companies match" in result.answer.text

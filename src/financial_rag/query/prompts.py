@@ -121,7 +121,10 @@ class LlmValue(BaseModel):
 
 
 class LlmAnswer(BaseModel):
-    """The LLM's structured answer."""
+    # The docstring is the description of the agent's answer tool, which
+    # ToolStrategy names after the class, and of fixed RAG's response format.
+    """Your final answer. Call it as soon as the sources or a calculate result
+    hold the answer, or when the tools found nothing."""
 
     model_config = ConfigDict(extra="forbid")
 
