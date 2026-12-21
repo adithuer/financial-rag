@@ -534,7 +534,11 @@ async def evaluate_answers(
                 company_id,
                 contexts,
             )
-        except (ValidationError, openai.BadRequestError) as error:
+        except (
+            ValidationError,
+            openai.BadRequestError,
+            openai.LengthFinishReasonError,
+        ) as error:
             if isinstance(error, openai.BadRequestError) and not _too_long(error):
                 raise
             done(_error(question, error, time.perf_counter() - start))

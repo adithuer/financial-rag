@@ -18,6 +18,9 @@ def chat_model(settings: LlmSettings) -> ChatOpenAI:
         temperature=settings.temperature,
         timeout=settings.timeout_seconds,
         max_tokens=settings.answer_tokens,
+        # LangChain sends max_tokens as max_completion_tokens, which Ollama
+        # 0.40 ignores; extra_body keeps the field Ollama and vLLM both read.
+        extra_body={"max_tokens": settings.answer_tokens},
         # The servers run locally and check no key, but the client needs one.
         api_key=SecretStr("unused"),
         # A failed answer shows at once instead of after up to three timeouts.

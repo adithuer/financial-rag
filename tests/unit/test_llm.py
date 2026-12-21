@@ -95,6 +95,17 @@ def test_the_request_goes_to_chat_completions_with_the_settings(
     assert body["messages"] == [{"role": "user", "content": "Hi"}]
 
 
+def test_the_answer_limit_is_sent_as_max_tokens_too(server: FakeServer) -> None:
+    model = chat_model(settings(server.url)).bind(
+        response_format={"type": "json_object"}
+    )
+
+    model.invoke("Hi")
+
+    [request] = server.requests
+    assert request["body"]["max_tokens"] == 512
+
+
 def test_a_failed_request_is_not_repeated(server: FakeServer) -> None:
     server.status = 500
 

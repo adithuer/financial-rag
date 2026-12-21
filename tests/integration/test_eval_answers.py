@@ -9,6 +9,9 @@ from fake_llm import FakeModel, FakeToolModel, call, reply
 from helpers import FAR, NEAR, FakeTei, add_company, in_transaction, new_document
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatResult
+from openai.types import CompletionUsage
+from openai.types.chat import ChatCompletion, ChatCompletionMessage
+from openai.types.chat.chat_completion import Choice
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -317,6 +320,47 @@ def test_a_prompt_too_long_for_the_server_is_an_error(
 
     assert result.kind == "error"
     assert "context size" in result.problems[0]
+
+
+class CuttingModel(FakeModel):
+    """Stops every reply at its token limit, as the server would."""
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: Any = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        completion = ChatCompletion(
+            id="1",
+            object="chat.completion",
+            created=0,
+            model="qwen3:4b",
+            choices=[
+                Choice(
+                    index=0,
+                    finish_reason="length",
+                    message=ChatCompletionMessage(role="assistant", content='{"fo'),
+                )
+            ],
+            usage=CompletionUsage(
+                prompt_tokens=5, completion_tokens=512, total_tokens=517
+            ),
+        )
+        raise openai.LengthFinishReasonError(completion=completion)
+
+
+def test_a_reply_cut_at_its_token_limit_is_an_error(
+    reports: tuple[Settings, str],
+) -> None:
+    settings, sha256 = reports
+    model = CuttingModel(replies=[])
+
+    [result] = answer(settings, RUNS["dataset-text"], [question(sha256)], model)
+
+    assert result.kind == "error"
+    assert result.problems[0].startswith("LengthFinishReasonError")
 
 
 def test_another_rejection_stops_the_run(reports: tuple[Settings, str]) -> None:
